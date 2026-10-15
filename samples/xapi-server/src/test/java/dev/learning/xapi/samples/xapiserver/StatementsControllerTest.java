@@ -40,7 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * @author Thomas Turrell-Croft
  * @author István Rátkai (Selindek)
  */
-@Import(StatementConsistency.class)
+@Import({StatementConsistency.class, WebMvcConfiguration.class})
 @ImportAutoConfiguration(XapiModelAutoConfiguration.class)
 @WebMvcTest(StatementController.class)
 class StatementControllerTest {
