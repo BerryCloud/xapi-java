@@ -12,6 +12,7 @@ import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomize
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.util.Assert;
 import org.springframework.web.reactive.function.client.WebClient;
 import tools.jackson.databind.MapperFeature;
 
@@ -42,6 +43,11 @@ public class XapiClientAutoConfiguration {
       WebClient.Builder builder,
       List<XapiClientConfigurer> configurers) {
 
+    final var maxAttachmentBytes = properties.getMaxAttachmentSize().toBytes();
+    Assert.isTrue(
+        maxAttachmentBytes >= 0 && maxAttachmentBytes <= Integer.MAX_VALUE,
+        "xapi.client.max-attachment-size must be between 0 and " + Integer.MAX_VALUE + " bytes");
+
     if (properties.getAuthorization() != null) {
       builder.defaultHeader(HttpHeaders.AUTHORIZATION, properties.getAuthorization());
 
@@ -57,8 +63,6 @@ public class XapiClientAutoConfiguration {
     configurers.forEach(c -> c.accept(builder));
 
     return new XapiClient(
-        builder,
-        Math.toIntExact(properties.getMaxAttachmentSize().toBytes()),
-        properties.getMaxTotalAttachmentSize().toBytes());
+        builder, (int) maxAttachmentBytes, properties.getMaxTotalAttachmentSize().toBytes());
   }
 }

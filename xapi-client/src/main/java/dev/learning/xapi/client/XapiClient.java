@@ -50,7 +50,7 @@ public class XapiClient {
   public static final int DEFAULT_MAX_ATTACHMENT_BYTES = 1024 * 1024;
 
   /** Default maximum total size of attachments in one response, in bytes. */
-  public static final long DEFAULT_MAX_TOTAL_ATTACHMENT_BYTES = 16 * 1024 * 1024;
+  public static final long DEFAULT_MAX_TOTAL_ATTACHMENT_BYTES = 16L * 1024 * 1024;
 
   private final WebClient webClient;
 

@@ -255,7 +255,8 @@ class XapiClientMultipartDecodingTests {
   }
 
   private static void assertLimitFailure(XapiClient client, boolean result, String message) {
-    assertThatThrownBy(() -> getFirstStatement(client, result).block(TIMEOUT))
+    final var statement = getFirstStatement(client, result);
+    assertThatThrownBy(() -> statement.block(TIMEOUT))
         .isInstanceOf(DecodingException.class)
         .hasMessageContaining(message)
         .hasCauseInstanceOf(DataBufferLimitException.class);

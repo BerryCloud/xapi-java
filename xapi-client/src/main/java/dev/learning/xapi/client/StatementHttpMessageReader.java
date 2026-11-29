@@ -18,6 +18,7 @@ import org.springframework.core.codec.DecodingException;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.core.io.buffer.DataBuffers;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -211,7 +212,7 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
                 buffer.read(bytes);
                 return bytes;
               } finally {
-                DataBufferUtils.release(buffer);
+                DataBuffers.release(buffer);
               }
             })
         .defaultIfEmpty(new byte[0])
@@ -249,7 +250,7 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
   private static void releasePartEvent(PartEvent event) {
     // A form field already holds a String. Calling content() would create a new buffer.
     if (!(event instanceof FormPartEvent)) {
-      DataBufferUtils.release(event.content());
+      DataBuffers.release(event.content());
     }
   }
 

@@ -68,9 +68,9 @@ JSON codec. The default JSON buffering limit is 256 KiB. Set
 Multipart statement responses also have byte limits for binary and text attachments.
 `xapi.client.max-attachment-size` defaults to 1 MiB per attachment part and
 `xapi.client.max-total-attachment-size` defaults to 16 MiB across attachment parts in one response.
-Each part counts toward the total once per matching attachment reference, with a minimum of one
-count per part. Exceeding an attachment limit causes a
-`DecodingException` with a `DataBufferLimitException` as its cause. The direct constructor
+The per-part limit accepts values from 0 to 2,147,483,647 bytes. Each part counts toward the total
+once per matching attachment reference. Unreferenced parts count once. Exceeding a limit raises
+a `DecodingException` with a `DataBufferLimitException` as its cause. The direct constructor
 `new XapiClient(builder, maxAttachmentBytes, maxTotalAttachmentBytes)` takes both limits in bytes.
 
 ```properties
