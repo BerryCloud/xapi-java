@@ -233,9 +233,9 @@ LanguageMap names = LanguageMap.builder()
 
 When working with xapi-client:
 
-- Default Spring WebClient buffer limit: 256KB
-- May need to increase for large statement sets or attachments
-- Configure via `spring.codec.max-in-memory-size` property
+- The default JSON buffer limit is 256 KiB for plain JSON and multipart JSON parts.
+- Configure JSON buffering with `spring.http.codecs.max-in-memory-size`.
+- Configure attachment limits with `xapi.client.max-attachment-size` and `xapi.client.max-total-attachment-size`.
 
 ## CI/CD
 

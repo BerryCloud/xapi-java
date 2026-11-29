@@ -78,7 +78,6 @@ class StatementHttpMessageReaderTests {
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void whenAttachmentSpansBuffersThenAllBytesAreAssignedToTheMatchingHash(boolean result) {
-    // Exceed the part reader's in-memory limit so the attachment is streamed from disk.
     final var firstContent = "first attachment".repeat(25000);
     final var secondContent = "second attachment".repeat(1000);
     final var first = Attachment.builder().content(firstContent).build();

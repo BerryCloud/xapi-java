@@ -47,6 +47,12 @@ import reactor.core.publisher.Mono;
 @SuppressWarnings("java:S6539")
 public class XapiClient {
 
+  /** Default maximum size of one response attachment, in bytes. */
+  public static final int DEFAULT_MAX_ATTACHMENT_BYTES = 1024 * 1024;
+
+  /** Default maximum total size of attachments in one response, in bytes. */
+  public static final long DEFAULT_MAX_TOTAL_ATTACHMENT_BYTES = 16L * 1024 * 1024;
+
   private final WebClient webClient;
 
   private static final ParameterizedTypeReference<List<UUID>> LIST_UUID_TYPE =
@@ -62,8 +68,22 @@ public class XapiClient {
    *     authorization header.
    */
   public XapiClient(WebClient.Builder builder) {
+    this(builder, DEFAULT_MAX_ATTACHMENT_BYTES, DEFAULT_MAX_TOTAL_ATTACHMENT_BYTES);
+  }
+
+  /**
+   * Creates an xAPI client with custom multipart response attachment limits.
+   *
+   * @param builder a WebClient builder configured for the LRS
+   * @param maxAttachmentBytes maximum bytes in one attachment part (non-negative)
+   * @param maxTotalAttachmentBytes maximum bytes across the attachment parts of one response
+   *     (non-negative)
+   */
+  public XapiClient(
+      WebClient.Builder builder, int maxAttachmentBytes, long maxTotalAttachmentBytes) {
     this.webClient =
         builder
+            .clone()
             .defaultHeader("X-Experience-API-Version", "1.0.3")
             .codecs(
                 configurer -> {
@@ -71,7 +91,13 @@ public class XapiClient {
                       .customCodecs()
                       .register(new StatementHttpMessageWriter(configurer.getWriters()));
 
-                  configurer.customCodecs().register(new StatementHttpMessageReader());
+                  configurer
+                      .customCodecs()
+                      .register(
+                          new StatementHttpMessageReader(
+                              configurer.getReaders(),
+                              maxAttachmentBytes,
+                              maxTotalAttachmentBytes));
                 })
             .build();
   }

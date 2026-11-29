@@ -4,10 +4,12 @@
 
 package dev.learning.xapi.client.configuration;
 
+import dev.learning.xapi.client.XapiClient;
 import java.net.URI;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 
 /**
  * XapiClient properties.
@@ -45,4 +47,11 @@ public class XapiClientProperties {
    * XapiClientProperties#password} properties.
    */
   private String authorization;
+
+  /** Maximum size of one attachment part in a multipart statement response. */
+  private DataSize maxAttachmentSize = DataSize.ofBytes(XapiClient.DEFAULT_MAX_ATTACHMENT_BYTES);
+
+  /** Maximum total size of attachment parts in a multipart statement response. */
+  private DataSize maxTotalAttachmentSize =
+      DataSize.ofBytes(XapiClient.DEFAULT_MAX_TOTAL_ATTACHMENT_BYTES);
 }
