@@ -310,10 +310,7 @@ public Mono<ResponseEntity<Statement>> getStatement(GetStatementRequest request)
 
 4. **Create a pull request** on GitHub from your fork to the `main` branch of `BerryCloud/xapi-java`
 
-5. **Fill out the pull request template** completely, including:
-   - Summary of changes
-   - Issue number being resolved
-   - Checklist confirmation
+5. **Fill out the pull request template** with the motivation and significant changes. Link the issue if the pull request resolves one.
 
 ### Pull Request Checklist
 
