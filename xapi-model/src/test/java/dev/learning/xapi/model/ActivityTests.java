@@ -5,6 +5,7 @@
 package dev.learning.xapi.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.integration.test.matcher.MapContentMatchers.hasAllEntries;
@@ -18,12 +19,17 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.util.ResourceUtils;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.exc.InvalidFormatException;
@@ -254,5 +260,56 @@ class ActivityTests {
 
     // Then Constraint Violations Size Is One
     assertThat(constraintViolations.size(), is(1));
+  }
+
+  @ParameterizedTest
+  @MethodSource("definitionsWithMissingComponentId")
+  void whenValidatingActivityWithMissingComponentIdThenViolationIdentifiesComponent(
+      ActivityDefinition definition, String listName) {
+    final var activity =
+        Activity.builder().id("https://example.com/activity").definition(definition).build();
+
+    final var violations = validator.validate(activity);
+
+    assertThat(violations, hasSize(1));
+    assertThat(
+        violations.iterator().next().getPropertyPath().toString(),
+        is("definition." + listName + "[0].id"));
+  }
+
+  private static Stream<Arguments> definitionsWithMissingComponentId() {
+    final var missingId = List.of(InteractionComponent.builder().build());
+
+    return Stream.of(
+        Arguments.of(
+            ActivityDefinition.builder()
+                .interactionType(InteractionType.CHOICE)
+                .choices(missingId)
+                .build(),
+            "choices"),
+        Arguments.of(
+            ActivityDefinition.builder()
+                .interactionType(InteractionType.LIKERT)
+                .scale(missingId)
+                .build(),
+            "scale"),
+        Arguments.of(
+            ActivityDefinition.builder()
+                .interactionType(InteractionType.MATCHING)
+                .source(missingId)
+                .build(),
+            "source"),
+        Arguments.of(
+            ActivityDefinition.builder()
+                .interactionType(InteractionType.MATCHING)
+                .target(missingId)
+                .build(),
+            "target"),
+        Arguments.of(
+            ActivityDefinition.builder()
+                .interactionType(InteractionType.PERFORMANCE)
+                .steps(missingId)
+                .build(),
+            "steps"));
   }
 }

@@ -19,6 +19,7 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.ResourceUtils;
 import tools.jackson.databind.ObjectMapper;
@@ -150,6 +151,25 @@ class ResultTests {
         is(
             "Result(score=Score(scaled=1.0, raw=1.0, min=0.0, max=5.0), success=true, completion=true, "
                 + "response=test, duration=P1D, extensions=null)"));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"100,0", "50,50"})
+  void whenScoreBoundsAreInvalidWithoutRawThenValidationFails(float min, float max) {
+    final var result = Result.builder().score(s -> s.min(min).max(max)).build();
+
+    final var violations = validator.validate(result);
+
+    assertThat(violations, hasSize(1));
+    assertThat(violations.iterator().next().getPropertyPath().toString(), is("score"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(floats = {0F, 100F})
+  void whenRawScoreEqualsEitherBoundThenValidationPasses(float raw) {
+    final var result = Result.builder().score(s -> s.min(0F).max(100F).raw(raw)).build();
+
+    assertThat(validator.validate(result), empty());
   }
 
   // Duration Validation Tests
