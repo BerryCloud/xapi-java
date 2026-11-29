@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.http.HttpHeaders;
@@ -47,7 +48,7 @@ final class AlternateRequestWrapper extends HttpServletRequestWrapper {
         .forEach(name -> headers.put(name, Collections.list(request.getHeaders(name))));
     form.forEach(
         (name, values) -> {
-          if (FORM_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT))) {
+          if (FORM_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
             if (values.size() != 1) {
               throw new IllegalArgumentException("Repeated header");
             }
