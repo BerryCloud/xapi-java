@@ -23,6 +23,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.beans.ConstructorProperties;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -158,6 +159,7 @@ public class Statement implements CoreStatement {
                 .content(new JjwtSerializer<Statement>().serialize(unsignedStatement))
                 .signWith(privateKey, Jwts.SIG.RS512)
                 .compact();
+        final var signatureContent = token.getBytes(StandardCharsets.UTF_8);
 
         final var originalAttachments = unsignedStatement.getAttachments();
         final List<Attachment> signedAttachments =
@@ -166,8 +168,8 @@ public class Statement implements CoreStatement {
             Attachment.builder()
                 .usageType(URI.create("http://adlnet.gov/expapi/attachments/signature"))
                 .addDisplay(Locale.ENGLISH, "JWS signature")
-                .content(token)
-                .length(token.length())
+                .content(signatureContent)
+                .length(signatureContent.length)
                 .contentType("application/octet-stream")
                 .build());
         return unsignedStatement.withAttachments(signedAttachments);
