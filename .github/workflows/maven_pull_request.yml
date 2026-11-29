@@ -8,10 +8,16 @@ on:
     branches: ["main"]
 
 jobs:
-  build:
+  build_only:
+    # Fork and Dependabot PRs build without permission to request OIDC tokens.
+    if: ${{ github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0
       - name: Set up JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -27,14 +33,60 @@ jobs:
         run: ./mvnw -B install
       - name: Check documentation
         run: ./mvnw -B javadoc:javadoc -pl xapi-model,xapi-client,xapi-model-spring-boot-starter -am # This checks that the Javadoc is valid
+
+  sonar:
+    # Same-repository PRs build and scan once, in the same workspace.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "25"
+          distribution: "temurin"
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            xapi-model/pom.xml
+            xapi-client/pom.xml
+            xapi-model-spring-boot-starter/pom.xml
+      - name: Build with Maven
+        run: ./mvnw -B install
+      - name: Check documentation
+        run: ./mvnw -B javadoc:javadoc -pl xapi-model,xapi-client,xapi-model-spring-boot-starter -am # This checks that the Javadoc is valid
+      - name: Authenticate to SonarQube Cloud
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2
+        id: sonar-auth
+        with:
+          project-key: BerryCloud_xapi-java
+          export-env: false
       - name: Scan with Sonar
-        run: |
-          if [ $FORK = false ] && [ "$ACTOR" != "dependabot[bot]" ]
-          then
-            ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -Dsonar.projectKey=BerryCloud_xapi-java -Dsonar.organization=berrycloud
-          fi
+        run: ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -Dsonar.projectKey=BerryCloud_xapi-java -Dsonar.organization=berrycloud
         env:
-          FORK: ${{ github.event.pull_request.head.repo.fork }}
-          ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # Needed to get PR information, if any
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
+
+  # Preserve the required "build" check for both mutually exclusive paths.
+  build:
+    if: ${{ always() }}
+    needs: [build_only, sonar]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check build result
+        env:
+          BUILD_ONLY_RESULT: ${{ needs.build_only.result }}
+          SONAR_RESULT: ${{ needs.sonar.result }}
+        run: |
+          if [[ "$BUILD_ONLY_RESULT" == "success" && "$SONAR_RESULT" == "skipped" ]] ||
+             [[ "$BUILD_ONLY_RESULT" == "skipped" && "$SONAR_RESULT" == "success" ]]; then
+            exit 0
+          fi
+          echo "Expected one successful build and one skipped job; got build_only=$BUILD_ONLY_RESULT, sonar=$SONAR_RESULT"
+          exit 1
