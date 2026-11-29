@@ -165,7 +165,7 @@ public class Statement implements CoreStatement {
         signedAttachments.add(
             Attachment.builder()
                 .usageType(URI.create("http://adlnet.gov/expapi/attachments/signature"))
-                .addDisplay(Locale.ENGLISH, "JSW signature")
+                .addDisplay(Locale.ENGLISH, "JWS signature")
                 .content(token)
                 .length(token.length())
                 .contentType("application/octet-stream")

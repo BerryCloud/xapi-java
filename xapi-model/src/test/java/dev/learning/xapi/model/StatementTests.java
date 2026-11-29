@@ -16,6 +16,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 
 import dev.learning.xapi.jackson.JjwtDeserializer;
+import dev.learning.xapi.jackson.JjwtSerializer;
 import dev.learning.xapi.jackson.XapiStrictLocaleModule;
 import dev.learning.xapi.jackson.XapiStrictNullValuesModule;
 import dev.learning.xapi.jackson.XapiStrictObjectTypeModule;
@@ -1441,6 +1442,7 @@ class StatementTests {
             .version("1.0.3")
             .addAttachment(attachment);
     final var unsignedStatement = builder.build();
+    final var unsignedPayload = new JjwtSerializer<Statement>().serialize(unsignedStatement);
     final var unsignedJson =
         objectMapper.readTree(objectMapper.writeValueAsBytes(unsignedStatement));
 
@@ -1459,7 +1461,9 @@ class StatementTests {
             .parseSignedClaims(token);
     assertThat(jws.getHeader().getAlgorithm(), is("RS512"));
 
-    final var payload = objectMapper.readTree(Base64.getUrlDecoder().decode(token.split("\\.")[1]));
+    final var payloadBytes = Base64.getUrlDecoder().decode(token.split("\\.")[1]);
+    Assertions.assertArrayEquals(unsignedPayload, payloadBytes);
+    final var payload = objectMapper.readTree(payloadBytes);
     assertThat(payload, is(unsignedJson));
     final var payloadAttachments = payload.get("attachments");
     assertThat(payloadAttachments.size(), is(1));
