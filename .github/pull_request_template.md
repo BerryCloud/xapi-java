@@ -2,21 +2,13 @@
 Thank you for your pull request.
 -->
 
-# Description
+# Summary
 
 <!--
-Please include a summary of the change and which issue is resolved.
+Explain the motivation and significant changes as you would in a squash commit message.
+If this PR closes an issue, add a line such as "Resolves #123" outside this comment.
 -->
 
-Resolves # (issue)
-
-# Checklist:
-
-- [ ] Public methods are documented
-- [ ] Public methods are tested
-- [ ] New and existing tests pass when run locally
-- [ ] There are no new warnings or errors
-
 <!--
-Please note, pull request can not be merged unless all status checks pass.
+A pull request cannot be merged until all required status checks pass.
 -->
