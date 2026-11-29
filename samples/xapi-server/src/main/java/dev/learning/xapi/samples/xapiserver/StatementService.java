@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.stream.StreamSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -38,11 +39,13 @@ public class StatementService {
    * StatementService Constructor.
    *
    * @param repository the statement repository
-   * @param mapper the object mapper
+   * @param mapper the configured xAPI mapper
    * @param consistency the statement retrieval boundary tracker
    */
   public StatementService(
-      StatementRepository repository, ObjectMapper mapper, StatementConsistency consistency) {
+      StatementRepository repository,
+      @Qualifier("xapiJsonMapper") ObjectMapper mapper,
+      StatementConsistency consistency) {
 
     this.repository = repository;
     this.mapper = mapper;

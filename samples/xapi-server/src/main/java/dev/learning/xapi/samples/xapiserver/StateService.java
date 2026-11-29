@@ -36,7 +36,7 @@ public class StateService {
    * Create the state service.
    *
    * @param repository state persistence
-   * @param mapper the configured xAPI mapper
+   * @param mapper the JSON mapper for state documents
    */
   public StateService(StateRepository repository, ObjectMapper mapper) {
     this.repository = repository;

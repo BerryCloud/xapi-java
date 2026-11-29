@@ -5,6 +5,7 @@
 package dev.learning.xapi.samples.xapiserver;
 
 import dev.learning.xapi.model.Agent;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -21,7 +22,7 @@ public class AgentConverter implements Converter<String, Agent> {
    *
    * @param mapper the configured xAPI mapper
    */
-  public AgentConverter(ObjectMapper mapper) {
+  public AgentConverter(@Qualifier("xapiJsonMapper") ObjectMapper mapper) {
     this.mapper = mapper;
   }
 

@@ -5,24 +5,39 @@
 package dev.learning.xapi.samples.xapiserver;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:response-headers;DB_CLOSE_DELAY=-1")
+@SpringBootTest(
+    properties = {
+      "spring.datasource.url=jdbc:h2:mem:response-headers;DB_CLOSE_DELAY=-1",
+      "spring.jackson.property-naming-strategy=SNAKE_CASE"
+    })
 @AutoConfigureMockMvc
+@Import(ResponseHeadersIntegrationTest.PlainController.class)
 class ResponseHeadersIntegrationTest {
 
   private static final String STATEMENT =
@@ -62,6 +77,34 @@ class ResponseHeadersIntegrationTest {
   }
 
   @Test
+  void statementRequestsRejectExplicitNullsWhilePlainRequestsAcceptThem() throws Exception {
+    mvc.perform(
+            post("/plain")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nullable_value\":null}"))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{\"nullable_value\":null}"));
+
+    String statementWithNull = STATEMENT.replace("\"object\"", "\"result\":null,\"object\"");
+    for (var request :
+        List.of(
+            put("/xapi/statements")
+                .param("statementId", UUID.randomUUID().toString())
+                .content(statementWithNull),
+            post("/xapi/statements").content("[" + statementWithNull + "]"))) {
+      mvc.perform(request.contentType(MediaType.APPLICATION_JSON))
+          .andExpect(status().isBadRequest())
+          .andExpect(
+              result -> {
+                var exception =
+                    assertInstanceOf(
+                        HttpMessageNotReadableException.class, result.getResolvedException());
+                assertTrue(exception.getMessage().contains("null literal is not allowed"));
+              });
+    }
+  }
+
+  @Test
   void validationAndNotFoundResponsesIncludeBothHeaders() throws Exception {
     mvc.perform(
             put("/xapi/statements")
@@ -97,4 +140,16 @@ class ResponseHeadersIntegrationTest {
     final var boundary = Instant.parse(response.getHeader("X-Experience-API-Consistent-Through"));
     assertFalse(stored.isAfter(boundary));
   }
+
+  @TestComponent
+  @RestController
+  static class PlainController {
+
+    @PostMapping("/plain")
+    PlainRecord echo(@RequestBody PlainRecord record) {
+      return record;
+    }
+  }
+
+  record PlainRecord(String nullableValue) {}
 }
