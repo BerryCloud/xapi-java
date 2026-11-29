@@ -4,6 +4,8 @@
 package dev.learning.xapi.client;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.learning.xapi.model.Attachment;
 import dev.learning.xapi.model.Statement;
@@ -14,8 +16,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.ResolvableType;
+import org.springframework.core.codec.DecodingException;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.MediaType;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -23,6 +27,27 @@ import reactor.core.publisher.Flux;
 
 /** Regression tests for multipart attachment bodies spanning multiple buffers. */
 class StatementHttpMessageReaderTests {
+
+  @ParameterizedTest
+  @CsvSource({"false,", "true,", "false,text/plain", "true,text/plain"})
+  void missingOrNonJsonContentTypeProducesDecodingError(boolean result, String contentType) {
+    final var header = contentType == null ? "" : "Content-Type: " + contentType + "\r\n";
+    final var request =
+        MockServerHttpRequest.post("/")
+            .contentType(MediaType.parseMediaType("multipart/mixed; boundary=boundary"))
+            .body("--boundary\r\n" + header + "\r\n{}\r\n--boundary--\r\n");
+    final var type = result ? StatementResult.class : Statement.class;
+
+    final var error =
+        assertThrows(
+            DecodingException.class,
+            () ->
+                new StatementHttpMessageReader()
+                    .readMono(ResolvableType.forClass(type), request, Map.of())
+                    .block(Duration.ofSeconds(5)));
+
+    assertEquals("The first multipart part must be JSON", error.getMessage());
+  }
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
