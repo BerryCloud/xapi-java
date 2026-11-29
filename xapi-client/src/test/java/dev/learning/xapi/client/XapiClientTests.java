@@ -1588,7 +1588,8 @@ class XapiClientTests {
   // Put Single Agent Profile
 
   @Test
-  void whenPuttingASingleAgentProfileThenMethodIsPut() throws InterruptedException {
+  void whenPuttingASingleAgentProfileWithoutConditionsThenRequestIsUnconditional()
+      throws InterruptedException {
 
     mockWebServer.enqueue(new MockResponse().setStatus("HTTP/1.1 200 OK"));
 
@@ -1605,6 +1606,48 @@ class XapiClientTests {
 
     // Then Method Is Put
     assertThat(recordedRequest.getMethod(), is("PUT"));
+    assertThat(recordedRequest.getHeader("If-Match"), is(nullValue()));
+    assertThat(recordedRequest.getHeader("If-None-Match"), is(nullValue()));
+  }
+
+  @Test
+  void whenCreatingAnAgentProfileThenIfNoneMatchHeaderIsWildcard() throws InterruptedException {
+
+    mockWebServer.enqueue(new MockResponse().setStatus("HTTP/1.1 204 No Content"));
+
+    client
+        .putAgentProfile(
+            r ->
+                r.agent(a -> a.name("A N Other").mbox("mailto:another@example.com"))
+                    .profileId("greeting")
+                    .profile("Hello World!")
+                    .ifNoneMatch("*"))
+        .block();
+
+    final var recordedRequest = mockWebServer.takeRequest();
+    assertThat(recordedRequest.getHeader("If-None-Match"), is("*"));
+    assertThat(recordedRequest.getHeader("If-Match"), is(nullValue()));
+  }
+
+  @Test
+  void whenReplacingAnAgentProfileThenIfMatchHeaderContainsQuotedETag()
+      throws InterruptedException {
+
+    mockWebServer.enqueue(new MockResponse().setStatus("HTTP/1.1 204 No Content"));
+    final String etag = "\"agent-profile-v1\"";
+
+    client
+        .putAgentProfile(
+            r ->
+                r.agent(a -> a.name("A N Other").mbox("mailto:another@example.com"))
+                    .profileId("greeting")
+                    .profile("Hello World!")
+                    .ifMatch(etag))
+        .block();
+
+    final var recordedRequest = mockWebServer.takeRequest();
+    assertThat(recordedRequest.getHeader("If-Match"), is(etag));
+    assertThat(recordedRequest.getHeader("If-None-Match"), is(nullValue()));
   }
 
   @Test
@@ -2235,7 +2278,8 @@ class XapiClientTests {
   // Put Single Activity Profile
 
   @Test
-  void whenPuttingASingleActivityProfileThenMethodIsPut() throws InterruptedException {
+  void whenPuttingASingleActivityProfileWithoutConditionsThenRequestIsUnconditional()
+      throws InterruptedException {
 
     mockWebServer.enqueue(new MockResponse().setStatus("HTTP/1.1 204 No Content"));
 
@@ -2250,8 +2294,50 @@ class XapiClientTests {
 
     final var recordedRequest = mockWebServer.takeRequest();
 
-    // Then Method Is Post
+    // Then Method Is Put
     assertThat(recordedRequest.getMethod(), is("PUT"));
+    assertThat(recordedRequest.getHeader("If-Match"), is(nullValue()));
+    assertThat(recordedRequest.getHeader("If-None-Match"), is(nullValue()));
+  }
+
+  @Test
+  void whenCreatingAnActivityProfileThenIfNoneMatchHeaderIsWildcard() throws InterruptedException {
+
+    mockWebServer.enqueue(new MockResponse().setStatus("HTTP/1.1 204 No Content"));
+
+    client
+        .putActivityProfile(
+            r ->
+                r.activityId("https://example.com/activity/1")
+                    .profileId("bookmark")
+                    .activityProfile("Hello World!")
+                    .ifNoneMatch("*"))
+        .block();
+
+    final var recordedRequest = mockWebServer.takeRequest();
+    assertThat(recordedRequest.getHeader("If-None-Match"), is("*"));
+    assertThat(recordedRequest.getHeader("If-Match"), is(nullValue()));
+  }
+
+  @Test
+  void whenReplacingAnActivityProfileThenIfMatchHeaderContainsQuotedETag()
+      throws InterruptedException {
+
+    mockWebServer.enqueue(new MockResponse().setStatus("HTTP/1.1 204 No Content"));
+    final String etag = "\"activity-profile-v1\"";
+
+    client
+        .putActivityProfile(
+            r ->
+                r.activityId("https://example.com/activity/1")
+                    .profileId("bookmark")
+                    .activityProfile("Hello World!")
+                    .ifMatch(etag))
+        .block();
+
+    final var recordedRequest = mockWebServer.takeRequest();
+    assertThat(recordedRequest.getHeader("If-Match"), is(etag));
+    assertThat(recordedRequest.getHeader("If-None-Match"), is(nullValue()));
   }
 
   @Test

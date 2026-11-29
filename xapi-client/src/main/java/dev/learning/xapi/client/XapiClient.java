@@ -26,6 +26,7 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.Assert;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -727,6 +728,9 @@ public class XapiClient {
         .method(request.getMethod())
         .uri(u -> request.url(u, queryParams).build(queryParams))
         .contentType(request.getContentType())
+        .headers(
+            headers ->
+                setProfilePutConditions(headers, request.getIfMatch(), request.getIfNoneMatch()))
         .bodyValue(request.getProfile())
         .retrieve()
         .toBodilessEntity();
@@ -921,6 +925,9 @@ public class XapiClient {
         .method(request.getMethod())
         .uri(u -> request.url(u, queryParams).build(queryParams))
         .contentType(request.getContentType())
+        .headers(
+            headers ->
+                setProfilePutConditions(headers, request.getIfMatch(), request.getIfNoneMatch()))
         .bodyValue(request.getActivityProfile())
         .retrieve()
         .toBodilessEntity();
@@ -942,6 +949,16 @@ public class XapiClient {
     request.accept(builder);
 
     return putActivityProfile(builder.build());
+  }
+
+  private static void setProfilePutConditions(
+      HttpHeaders headers, String ifMatch, String ifNoneMatch) {
+    if (ifMatch != null) {
+      headers.set(HttpHeaders.IF_MATCH, ifMatch);
+    }
+    if (ifNoneMatch != null) {
+      headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
+    }
   }
 
   /**
