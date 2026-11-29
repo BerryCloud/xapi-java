@@ -14,8 +14,10 @@ import dev.learning.xapi.model.Agent.AgentObjectType;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +37,24 @@ import tools.jackson.databind.json.JsonMapper;
 class SubStatementTests {
 
   private final ObjectMapper objectMapper = JsonMapper.builder().findAndAddModules().build();
+
+  @Test
+  void whenReusingBuilderAndMutatingCallerListThenBuiltAttachmentsAreUnchanged() {
+    final var first = Attachment.builder().content("first").build();
+    final var second = Attachment.builder().content("second").build();
+    final var attachments = new ArrayList<>(List.of(first));
+    final var builder = SubStatement.builder().attachments(attachments);
+    final var original = builder.build();
+
+    final var rebuilt = builder.addAttachment(second).build();
+
+    assertThat(attachments, is(List.of(first)));
+    attachments.clear();
+    final var originalAttachments = original.getAttachments();
+    assertThat(originalAttachments, is(List.of(first)));
+    assertThat(rebuilt.getAttachments(), is(List.of(first, second)));
+    assertThrows(UnsupportedOperationException.class, originalAttachments::clear);
+  }
 
   @Test
   void whenDeserializingSubStatementThenResultIsInstanceOfSubStatement() throws IOException {

@@ -14,10 +14,11 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.SneakyThrows;
 import lombok.Value;
-import lombok.With;
 
 /**
  * This class represents the xAPI Attachment object.
@@ -27,6 +28,7 @@ import lombok.With;
  *     Attachment</a>
  */
 @Value
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @lombok.Builder
 @JsonInclude(Include.NON_EMPTY)
 @EqualsAndHashCode(of = "sha2")
@@ -60,9 +62,45 @@ public class Attachment {
   @HasScheme private URI fileUrl;
 
   /** The data of the attachment as byte array. */
-  @JsonIgnore @With private byte[] content;
+  @JsonIgnore private byte[] content;
 
   // **Warning** do not add fields that are not required by the xAPI specification.
+
+  /**
+   * Returns whether this attachment has content bytes.
+   *
+   * @return true if the content is present
+   */
+  public boolean hasContent() {
+    return content != null;
+  }
+
+  /**
+   * Returns a copy of the attachment content.
+   *
+   * @return the content bytes, or null if there is no content
+   */
+  public byte[] getContent() {
+    return copyContent(content);
+  }
+
+  /**
+   * Returns an attachment with the given content and the same metadata.
+   *
+   * @param content The content bytes to copy, or null to omit the content.
+   * @return the attachment with the supplied content
+   */
+  public Attachment withContent(byte[] content) {
+    if (this.content == content) {
+      return this;
+    }
+    return new Attachment(
+        usageType, display, description, contentType, length, sha2, fileUrl, copyContent(content));
+  }
+
+  private static byte[] copyContent(byte[] content) {
+    return content == null ? null : content.clone();
+  }
 
   /** Builder for Attachment. */
   public static class Builder {
@@ -130,9 +168,9 @@ public class Attachment {
      * @return This builder
      */
     public Builder content(byte[] content) {
-      this.content = content;
-      if (content != null) {
-        this.sha2 = sha256Hex(content);
+      this.content = copyContent(content);
+      if (this.content != null) {
+        this.sha2 = sha256Hex(this.content);
       }
 
       return this;

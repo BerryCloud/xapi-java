@@ -4,6 +4,7 @@
 
 package dev.learning.xapi.model;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
@@ -20,10 +21,12 @@ import io.jsonwebtoken.lang.UnknownClassException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import java.beans.ConstructorProperties;
 import java.net.URI;
 import java.security.PrivateKey;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -86,11 +89,50 @@ public class Statement implements CoreStatement {
   private String version;
 
   /** Headers for Attachments to the Statement. */
-  @Valid
   @JsonFormat(without = {JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY})
-  private List<Attachment> attachments;
+  private List<@Valid Attachment> attachments;
 
   // **Warning** do not add fields that are not required by the xAPI specification.
+
+  @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
+  @ConstructorProperties({
+    "id",
+    "actor",
+    "verb",
+    "object",
+    "result",
+    "context",
+    "timestamp",
+    "stored",
+    "authority",
+    "version",
+    "attachments"
+  })
+  Statement(
+      UUID id,
+      Actor actor,
+      Verb verb,
+      StatementObject object,
+      Result result,
+      Context context,
+      Instant timestamp,
+      Instant stored,
+      Actor authority,
+      String version,
+      List<Attachment> attachments) {
+    this.id = id;
+    this.actor = actor;
+    this.verb = verb;
+    this.object = object;
+    this.result = result;
+    this.context = context;
+    this.timestamp = timestamp;
+    this.stored = stored;
+    this.authority = authority;
+    this.version = version;
+    this.attachments =
+        attachments == null ? null : Collections.unmodifiableList(new ArrayList<>(attachments));
+  }
 
   /** Builder for Statement. */
   public static class Builder {
@@ -339,6 +381,17 @@ public class Statement implements CoreStatement {
 
       this.context = context;
 
+      return this;
+    }
+
+    /**
+     * Sets the attachments from a copy of the supplied list.
+     *
+     * @param attachments The attachments for this statement.
+     * @return This builder
+     */
+    public Builder attachments(List<Attachment> attachments) {
+      this.attachments = attachments == null ? null : new ArrayList<>(attachments);
       return this;
     }
 

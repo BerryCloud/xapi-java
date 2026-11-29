@@ -9,6 +9,8 @@ import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import jakarta.validation.ConstraintViolation;
@@ -187,6 +189,41 @@ class AttachmentTests {
   /*
    * Builder Tests
    */
+
+  @Test
+  void whenMutatingBuilderInputAndGetterOutputThenContentAndHashAreUnchanged() {
+    final var expected = "text".getBytes(StandardCharsets.UTF_8);
+    final var input = expected.clone();
+    final var builder = Attachment.builder().content(input);
+    input[0] = 0;
+
+    final var attachment = builder.build();
+    input[1] = 0;
+    final var output = attachment.getContent();
+    output[2] = 0;
+
+    assertArrayEquals(expected, attachment.getContent());
+    assertEquals(
+        "982d9e3eb996f559e633f4d194def3761d909f5a3b647d1a851fead67c32c9d1", attachment.getSha2());
+  }
+
+  @Test
+  void whenMutatingWithContentInputAndGetterOutputThenContentAndDeclaredHashAreUnchanged() {
+    final var expected = "text".getBytes(StandardCharsets.UTF_8);
+    final var input = expected.clone();
+    final var declaredHash = "982D9E3EB996F559E633F4D194DEF3761D909F5A3B647D1A851FEAD67C32C9D1";
+    final var original = Attachment.builder().sha2(declaredHash).length(expected.length).build();
+
+    final var attachment = original.withContent(input);
+    input[0] = 0;
+    final var output = attachment.getContent();
+    output[1] = 0;
+
+    assertArrayEquals(expected, attachment.getContent());
+    assertEquals(declaredHash, attachment.getSha2());
+    assertEquals(original.getLength(), attachment.getLength());
+    assertNull(original.getContent());
+  }
 
   @Test
   void whenBuildingAttachmentWithDataThenDataIsSet() {

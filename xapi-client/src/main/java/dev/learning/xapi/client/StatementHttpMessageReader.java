@@ -4,11 +4,12 @@
 
 package dev.learning.xapi.client;
 
-import dev.learning.xapi.model.Attachment;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementResult;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.codec.DecodingException;
 import org.springframework.core.io.buffer.DataBufferUtils;
@@ -104,19 +105,14 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
     return jsonResponse
         .bodyToMono(elementType.toClass())
         .flatMap(
-            object -> {
-              final var statements =
-                  object instanceof Statement statement
-                      ? List.of(statement)
-                      : ((StatementResult) object).getStatements();
-              // Keep each part's hash and full content together. A part may emit many buffers.
-              return Flux.fromIterable(parts.subList(1, parts.size()))
-                  .concatMap(part -> readAttachmentContent(statements, part))
-                  .then(Mono.just(object));
-            });
+            object ->
+                Flux.fromIterable(parts.subList(1, parts.size()))
+                    .concatMap(this::readAttachmentContent)
+                    .collectMap(Map.Entry::getKey, Map.Entry::getValue)
+                    .map(contents -> hydrateResponse(object, contents)));
   }
 
-  private Mono<Void> readAttachmentContent(List<Statement> statements, Part part) {
+  private Mono<Map.Entry<String, byte[]>> readAttachmentContent(Part part) {
     final var sha2 = part.headers().getFirst("X-Experience-API-Hash");
     if (sha2 == null) {
       return Mono.error(new DecodingException("Attachment part is missing X-Experience-API-Hash"));
@@ -133,23 +129,43 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
               }
             })
         .defaultIfEmpty(new byte[0])
-        .doOnNext(content -> injectAttachmentContent(statements, sha2, content))
-        .then();
+        .map(content -> Map.entry(sha2, content));
   }
 
-  /** Inject the content into each {@link Attachment} in each statements with the matching sha2. */
-  private void injectAttachmentContent(List<Statement> statements, String sha2, byte[] content) {
-    for (final var statement : statements) {
-      final var attachments = statement.getAttachments();
-      if (attachments != null) {
-        final var size = attachments.size();
-        for (var i = 0; i < size; i++) {
-          final var attachment = attachments.get(i);
-          if (sha2.equals(attachment.getSha2())) {
-            attachments.set(i, attachment.withContent(content));
-          }
-        }
-      }
+  private Object hydrateResponse(Object object, Map<String, byte[]> contents) {
+    if (contents.isEmpty()) {
+      return object;
     }
+    if (object instanceof Statement statement) {
+      return hydrateAttachments(statement, contents);
+    }
+
+    final var result = (StatementResult) object;
+    if (result.getStatements() == null) {
+      return result;
+    }
+    return StatementResult.builder()
+        .statements(
+            result.getStatements().stream()
+                .map(statement -> hydrateAttachments(statement, contents))
+                .collect(Collectors.toCollection(ArrayList::new)))
+        .more(result.getMore())
+        .build();
+  }
+
+  private Statement hydrateAttachments(Statement statement, Map<String, byte[]> contents) {
+    final var attachments = statement.getAttachments();
+    if (attachments == null || attachments.isEmpty()) {
+      return statement;
+    }
+
+    return statement.withAttachments(
+        attachments.stream()
+            .map(
+                attachment -> {
+                  final var content = contents.get(attachment.getSha2());
+                  return content == null ? attachment : attachment.withContent(content);
+                })
+            .toList());
   }
 }

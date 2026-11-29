@@ -207,7 +207,7 @@ public class StatementHttpMessageWriter extends MultipartWriterSupport
       stream = Stream.concat(stream, statement.getAttachments().stream());
     }
 
-    return stream.filter(a -> a.getContent() != null);
+    return stream.filter(Attachment::hasContent);
   }
 
   /**

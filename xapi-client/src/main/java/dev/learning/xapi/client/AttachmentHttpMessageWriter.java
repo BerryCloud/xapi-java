@@ -65,8 +65,9 @@ public class AttachmentHttpMessageWriter extends MultipartWriterSupport
 
     return Mono.fromCallable(
         () -> {
-          final var buffer = bufferFactory.allocateBuffer(part.getContent().length);
-          buffer.write(part.getContent());
+          final var content = part.getContent();
+          final var buffer = bufferFactory.allocateBuffer(content.length);
+          buffer.write(content);
           return buffer;
         });
   }
