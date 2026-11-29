@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -46,6 +47,30 @@ class StatementHttpMessageReaderTests {
     final var error = assertThrows(DecodingException.class, () -> decoded.block(timeout));
 
     assertEquals("The first multipart part must be JSON", error.getMessage());
+  }
+
+  @Test
+  void missingAttachmentHashProducesDecodingError() {
+    final var attachment = Attachment.builder().content("attachment").build();
+    final var body =
+        "--boundary\r\nContent-Type: application/json\r\n\r\n"
+            + "{\"attachments\":[{\"sha2\":\""
+            + attachment.getSha2()
+            + "\"}]}"
+            + "\r\n--boundary\r\nContent-Type: application/octet-stream\r\n\r\n"
+            + "attachment\r\n--boundary--\r\n";
+    final var request =
+        MockServerHttpRequest.post("/")
+            .contentType(MediaType.parseMediaType("multipart/mixed; boundary=boundary"))
+            .body(body);
+    final var decoded =
+        new StatementHttpMessageReader()
+            .readMono(ResolvableType.forClass(Statement.class), request, Map.of());
+    final var timeout = Duration.ofSeconds(5);
+
+    final var error = assertThrows(DecodingException.class, () -> decoded.block(timeout));
+
+    assertEquals("Attachment part is missing X-Experience-API-Hash", error.getMessage());
   }
 
   @ParameterizedTest
