@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.learning.xapi.model.Statement;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
@@ -39,16 +41,8 @@ class StatementIteratorRegressionTests {
             .getStatementIterator()
             .block(Duration.ofSeconds(5));
 
-    final var error =
-        assertThrows(
-            IllegalStateException.class,
-            () -> {
-              if (directNext) {
-                iterator.next();
-              } else {
-                iterator.hasNext();
-              }
-            });
+    final Executable advance = directNext ? iterator::next : iterator::hasNext;
+    final var error = assertThrows(IllegalStateException.class, advance);
     assertEquals("Statement pagination cycle without returning statements", error.getMessage());
   }
 
@@ -144,7 +138,7 @@ class StatementIteratorRegressionTests {
 
     assertEquals(
         List.of(UUID.fromString(FIRST), UUID.fromString(SECOND)),
-        iterator.toStream().map(statement -> statement.getId()).toList());
+        iterator.toStream().map(Statement::getId).toList());
   }
 
   private static XapiClient client(String... pages) {
