@@ -23,6 +23,14 @@ class ScoreValidatorTests {
 
   private static final ScoreValidator validator = new ScoreValidator();
 
+  @ParameterizedTest
+  @CsvSource({",", "0,", ",100", "0,100"})
+  void whenRawScoreIsAbsentThenBoundsAreAllowed(Float min, Float max) {
+    final var score = Score.builder().min(min).max(max).build();
+
+    assertTrue(validator.isValid(score, null));
+  }
+
   @Test
   void whenValueIsNullThenResultIsTrue() {
 

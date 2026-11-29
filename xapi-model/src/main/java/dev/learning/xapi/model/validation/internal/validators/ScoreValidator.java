@@ -19,7 +19,7 @@ public class ScoreValidator extends DisableableValidator<VaildScore, Score> {
   @Override
   public boolean isValidIfEnabled(Score value, ConstraintValidatorContext context) {
 
-    if (value == null) {
+    if (value == null || value.getRaw() == null) {
       return true;
     }
 
