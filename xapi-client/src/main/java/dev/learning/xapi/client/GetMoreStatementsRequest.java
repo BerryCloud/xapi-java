@@ -9,7 +9,10 @@ import java.util.Map;
 import lombok.Getter;
 import lombok.NonNull;
 import org.springframework.http.HttpMethod;
+import org.springframework.web.util.DefaultUriBuilderFactory;
+import org.springframework.web.util.DefaultUriBuilderFactory.EncodingMode;
 import org.springframework.web.util.UriBuilder;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Request for getting multiple Statements.
@@ -34,7 +37,17 @@ public class GetMoreStatementsRequest implements Request {
   @Override
   public UriBuilder url(UriBuilder uriBuilder, Map<String, Object> queryParams) {
 
-    return uriBuilder.replacePath(more.getPath()).replaceQuery(more.getQuery());
+    // The LRS has already encoded the more URL. Keep its raw components intact,
+    // including delimiters inside cursor values, and retain the configured LRS origin.
+    final var uri =
+        UriComponentsBuilder.fromUri(uriBuilder.build())
+            .replacePath(more.getRawPath())
+            .replaceQuery(more.getRawQuery())
+            .build(true)
+            .toUriString();
+    final var factory = new DefaultUriBuilderFactory();
+    factory.setEncodingMode(EncodingMode.NONE);
+    return factory.uriString(uri);
   }
 
   /** Builder for GetMoreStatementsRequest. */
