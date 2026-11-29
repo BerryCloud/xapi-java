@@ -10,8 +10,10 @@ import dev.learning.xapi.model.validation.constraints.ValidStatementPlatform;
 import dev.learning.xapi.model.validation.constraints.ValidStatementRevision;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.beans.ConstructorProperties;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import lombok.EqualsAndHashCode;
@@ -59,6 +61,33 @@ public class SubStatement implements StatementObject, CoreStatement {
   @Valid private List<Attachment> attachments;
 
   // **Warning** do not add fields that are not required by the xAPI specification.
+
+  @ConstructorProperties({
+    "actor",
+    "verb",
+    "object",
+    "result",
+    "context",
+    "timestamp",
+    "attachments"
+  })
+  SubStatement(
+      Actor actor,
+      Verb verb,
+      SubStatementObject object,
+      Result result,
+      Context context,
+      Instant timestamp,
+      List<Attachment> attachments) {
+    this.actor = actor;
+    this.verb = verb;
+    this.object = object;
+    this.result = result;
+    this.context = context;
+    this.timestamp = timestamp;
+    this.attachments =
+        attachments == null ? null : Collections.unmodifiableList(new ArrayList<>(attachments));
+  }
 
   /** Builder for SubStatement. */
   public static class Builder {
@@ -142,6 +171,17 @@ public class SubStatement implements StatementObject, CoreStatement {
         this.object = object;
       }
 
+      return this;
+    }
+
+    /**
+     * Sets the attachments from a copy of the supplied list.
+     *
+     * @param attachments The attachments for this sub-statement.
+     * @return This builder
+     */
+    public Builder attachments(List<Attachment> attachments) {
+      this.attachments = attachments == null ? null : new ArrayList<>(attachments);
       return this;
     }
 

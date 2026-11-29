@@ -5,11 +5,13 @@ package dev.learning.xapi.client;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.learning.xapi.model.Attachment;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementResult;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -81,13 +83,20 @@ class StatementHttpMessageReaderTests {
     final var secondContent = "second attachment".repeat(1000);
     final var first = Attachment.builder().content(firstContent).build();
     final var second = Attachment.builder().content(secondContent).build();
+    final var fileUrl = URI.create("https://example.com/remote");
+    final var more = URI.create("/xapi/statements?cursor=next");
     final var statementJson =
         "{\"attachments\":[{\"sha2\":\""
             + first.getSha2()
             + "\"},{\"sha2\":\""
             + second.getSha2()
+            + "\"},{\"sha2\":\"remote\",\"fileUrl\":\""
+            + fileUrl
             + "\"}]}";
-    final var json = result ? "{\"statements\":[" + statementJson + "]}" : statementJson;
+    final var json =
+        result
+            ? "{\"statements\":[" + statementJson + "],\"more\":\"" + more + "\"}"
+            : statementJson;
     final var body =
         "--boundary\r\nContent-Type: application/json\r\n\r\n"
             + json
@@ -123,7 +132,14 @@ class StatementHttpMessageReaderTests {
     final var statements =
         decoded instanceof Statement s ? List.of(s) : ((StatementResult) decoded).getStatements();
 
-    assertArrayEquals(first.getContent(), statements.get(0).getAttachments().get(0).getContent());
-    assertArrayEquals(second.getContent(), statements.get(0).getAttachments().get(1).getContent());
+    final var attachments = statements.getFirst().getAttachments();
+    assertArrayEquals(first.getContent(), attachments.get(0).getContent());
+    assertArrayEquals(second.getContent(), attachments.get(1).getContent());
+    assertEquals(fileUrl, attachments.get(2).getFileUrl());
+    assertNull(attachments.get(2).getContent());
+    assertThrows(UnsupportedOperationException.class, () -> attachments.set(0, first));
+    if (decoded instanceof StatementResult statementResult) {
+      assertEquals(more, statementResult.getMore());
+    }
   }
 }

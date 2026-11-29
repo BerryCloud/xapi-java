@@ -31,8 +31,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -653,6 +655,39 @@ class StatementTests {
 
     // Then Attachments Has Two Entries
     assertThat(statement.getAttachments(), hasSize(2));
+  }
+
+  @Test
+  void whenReusingAttachmentBuildersThenPreviouslyBuiltStatementsAreUnchanged() {
+    final var first = Attachment.builder().content("first").build();
+    final var second = Attachment.builder().content("second").build();
+    final var third = Attachment.builder().content("third").build();
+    final var builder = Statement.builder().addAttachment(first);
+    final var original = builder.build();
+
+    final var rebuilt = builder.addAttachment(second).build();
+    final var copied = original.toBuilder().addAttachment(third).build();
+
+    assertThat(original.getAttachments(), is(List.of(first)));
+    assertThat(rebuilt.getAttachments(), is(List.of(first, second)));
+    assertThat(copied.getAttachments(), is(List.of(first, third)));
+    Assertions.assertThrows(
+        UnsupportedOperationException.class, () -> original.getAttachments().set(0, second));
+  }
+
+  @Test
+  void whenSupplyingAttachmentListThenStatementsKeepSnapshots() {
+    final var attachment = Attachment.builder().content("original").build();
+    final var attachments = new ArrayList<>(List.of(attachment));
+    final var builder = Statement.builder().attachments(attachments);
+    final var statement = builder.build();
+    final var replacement = Statement.builder().build().withAttachments(attachments);
+
+    attachments.clear();
+
+    assertThat(statement.getAttachments(), is(List.of(attachment)));
+    assertThat(replacement.getAttachments(), is(List.of(attachment)));
+    assertThat(builder.build().getAttachments(), is(List.of(attachment)));
   }
 
   @Test
