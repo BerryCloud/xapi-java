@@ -274,7 +274,7 @@ class XapiClientTests {
   }
 
   @Test
-  void whenPostingStatementsThenResponseBodyIsInstanceOfUUIDArray() {
+  void whenPostingStatementsThenResponseBodyIsInstanceOfList() {
 
     mockWebServer.enqueue(
         new MockResponse()
@@ -300,7 +300,7 @@ class XapiClientTests {
     // When Posting Statements
     final var response = client.postStatements(r -> r.statements(statements)).block();
 
-    // Then Response Body Is Instance Of UUID Array
+    // Then Response Body Is A List
     assertThat(response.getBody(), instanceOf(List.class));
   }
 
