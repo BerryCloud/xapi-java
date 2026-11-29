@@ -719,6 +719,7 @@ public class XapiClient {
    *
    * @param request The parameters of the put agent profile request
    * @return the ResponseEntity
+   * @throws IllegalArgumentException if the request sets both ETag conditions
    */
   public Mono<ResponseEntity<Void>> putAgentProfile(PutAgentProfileRequest request) {
 
@@ -743,6 +744,7 @@ public class XapiClient {
    *
    * @param request The Consumer Builder for the put agent profile request
    * @return the ResponseEntity
+   * @throws IllegalArgumentException if the request sets both ETag conditions
    */
   public Mono<ResponseEntity<Void>> putAgentProfile(
       Consumer<PutAgentProfileRequest.Builder<?, ?>> request) {
@@ -916,6 +918,7 @@ public class XapiClient {
    *
    * @param request The parameters of the put activity profile request
    * @return the ResponseEntity
+   * @throws IllegalArgumentException if the request sets both ETag conditions
    */
   public Mono<ResponseEntity<Void>> putActivityProfile(PutActivityProfileRequest request) {
 
@@ -940,6 +943,7 @@ public class XapiClient {
    *
    * @param request The Consumer Builder for the put activity profile request
    * @return the ResponseEntity
+   * @throws IllegalArgumentException if the request sets both ETag conditions
    */
   public Mono<ResponseEntity<Void>> putActivityProfile(
       Consumer<PutActivityProfileRequest.Builder<?, ?>> request) {
@@ -953,6 +957,9 @@ public class XapiClient {
 
   private static void setProfilePutConditions(
       HttpHeaders headers, String ifMatch, String ifNoneMatch) {
+    Assert.isTrue(
+        ifMatch == null || ifNoneMatch == null,
+        "A profile PUT accepts at most one of If-Match and If-None-Match");
     if (ifMatch != null) {
       headers.set(HttpHeaders.IF_MATCH, ifMatch);
     }

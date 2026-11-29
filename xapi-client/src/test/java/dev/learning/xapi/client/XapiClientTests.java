@@ -1650,6 +1650,21 @@ class XapiClientTests {
   }
 
   @Test
+  void whenPuttingAnAgentProfileWithBothConditionsThenRequestIsRejected() {
+    final var request =
+        PutAgentProfileRequest.builder()
+            .agent(a -> a.name("A N Other").mbox("mailto:another@example.com"))
+            .profileId("greeting")
+            .profile("Hello World!")
+            .ifMatch("\"agent-profile-v1\"")
+            .ifNoneMatch("*")
+            .build();
+
+    assertThrows(IllegalArgumentException.class, () -> client.putAgentProfile(request));
+    assertThat(mockWebServer.getRequestCount(), is(0));
+  }
+
+  @Test
   void whenPuttingASingleAgentProfileThenPathIsExpected() throws InterruptedException {
 
     mockWebServer.enqueue(new MockResponse().setStatus("HTTP/1.1 200 OK"));
@@ -2337,6 +2352,21 @@ class XapiClientTests {
     final var recordedRequest = mockWebServer.takeRequest();
     assertThat(recordedRequest.getHeader("If-Match"), is(etag));
     assertThat(recordedRequest.getHeader("If-None-Match"), is(nullValue()));
+  }
+
+  @Test
+  void whenPuttingAnActivityProfileWithBothConditionsThenRequestIsRejected() {
+    final var request =
+        PutActivityProfileRequest.builder()
+            .activityId("https://example.com/activity/1")
+            .profileId("bookmark")
+            .activityProfile("Hello World!")
+            .ifMatch("\"activity-profile-v1\"")
+            .ifNoneMatch("*")
+            .build();
+
+    assertThrows(IllegalArgumentException.class, () -> client.putActivityProfile(request));
+    assertThat(mockWebServer.getRequestCount(), is(0));
   }
 
   @Test

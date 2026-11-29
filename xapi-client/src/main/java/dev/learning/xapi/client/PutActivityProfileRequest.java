@@ -14,11 +14,13 @@ import org.springframework.http.MediaType;
 /**
  * Request for putting a single ActivityProfile.
  *
- * <p>xAPI 1.0.3 requires an {@code If-Match} or {@code If-None-Match} header for profile PUTs. Both
- * conditions are optional in the builder for backward compatibility.
+ * <p>xAPI 1.0.3 requires an {@code If-Match} or {@code If-None-Match} header for profile PUTs. Set
+ * at most one condition in the builder. Both conditions are optional for backward compatibility. If
+ * the profile already exists and the request omits both headers, the LRS must return {@code 409
+ * Conflict}.
  *
  * @see <a href=
- *     "https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Communication.md#single-document-put--post--get--delete-1">Activity
+ *     "https://github.com/adlnet/xAPI-Spec/blob/1.0.3/xAPI-Communication.md#single-document-put--post--get--delete-1">Activity
  *     Profile PUT</a>
  * @author Thomas Turrell-Croft
  */
