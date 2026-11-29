@@ -4,6 +4,7 @@
 
 package dev.learning.xapi.model;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
@@ -94,6 +95,7 @@ public class Statement implements CoreStatement {
 
   // **Warning** do not add fields that are not required by the xAPI specification.
 
+  @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
   @ConstructorProperties({
     "id",
     "actor",

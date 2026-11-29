@@ -668,11 +668,12 @@ class StatementTests {
     final var rebuilt = builder.addAttachment(second).build();
     final var copied = original.toBuilder().addAttachment(third).build();
 
-    assertThat(original.getAttachments(), is(List.of(first)));
+    final var originalAttachments = original.getAttachments();
+    assertThat(originalAttachments, is(List.of(first)));
     assertThat(rebuilt.getAttachments(), is(List.of(first, second)));
     assertThat(copied.getAttachments(), is(List.of(first, third)));
     Assertions.assertThrows(
-        UnsupportedOperationException.class, () -> original.getAttachments().set(0, second));
+        UnsupportedOperationException.class, () -> originalAttachments.set(0, second));
   }
 
   @Test

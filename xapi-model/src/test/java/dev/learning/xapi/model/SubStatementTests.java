@@ -50,9 +50,10 @@ class SubStatementTests {
 
     assertThat(attachments, is(List.of(first)));
     attachments.clear();
-    assertThat(original.getAttachments(), is(List.of(first)));
+    final var originalAttachments = original.getAttachments();
+    assertThat(originalAttachments, is(List.of(first)));
     assertThat(rebuilt.getAttachments(), is(List.of(first, second)));
-    assertThrows(UnsupportedOperationException.class, () -> original.getAttachments().clear());
+    assertThrows(UnsupportedOperationException.class, originalAttachments::clear);
   }
 
   @Test
