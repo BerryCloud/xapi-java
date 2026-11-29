@@ -23,14 +23,13 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.beans.ConstructorProperties;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import lombok.EqualsAndHashCode;
@@ -142,7 +141,8 @@ public class Statement implements CoreStatement {
     /**
      * Special build method for signing and building a {@link Statement}.
      *
-     * <p>An signature attachment is automatically added to the Statement's attachments.
+     * <p>The signature covers the complete JSON of the Statement before the signature attachment is
+     * added.
      *
      * @param privateKey a {@link PrivateKey} for signing the {@link Statement}.
      * @return an immutable, signed {@link Statement} object.
@@ -151,31 +151,28 @@ public class Statement implements CoreStatement {
      *     Signed Statements</a>
      */
     public Statement signAndBuild(PrivateKey privateKey) {
-      final Map<String, Object> claims = new HashMap<>();
-
-      // Put only the significant properties into the signature payload
-      // https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Data.md#statement-comparision-requirements
-      claims.put("actor", this.actor);
-      claims.put("verb", this.verb);
-      claims.put("object", this.object);
-      claims.put("result", this.result);
-      claims.put("context", this.context);
-
+      final var unsignedStatement = build();
       try {
         final var token =
             Jwts.builder()
                 .json(new JjwtSerializer<>())
-                .claims(claims)
+                .content(new JjwtSerializer<Statement>().serialize(unsignedStatement))
                 .signWith(privateKey, Jwts.SIG.RS512)
                 .compact();
+        final var signatureContent = token.getBytes(StandardCharsets.UTF_8);
 
-        addAttachment(
-            a ->
-                a.usageType(URI.create("http://adlnet.gov/expapi/attachments/signature"))
-                    .addDisplay(Locale.ENGLISH, "JSW signature")
-                    .content(token)
-                    .length(token.length())
-                    .contentType("application/octet-stream"));
+        final var originalAttachments = unsignedStatement.getAttachments();
+        final List<Attachment> signedAttachments =
+            originalAttachments == null ? new ArrayList<>() : new ArrayList<>(originalAttachments);
+        signedAttachments.add(
+            Attachment.builder()
+                .usageType(URI.create("http://adlnet.gov/expapi/attachments/signature"))
+                .addDisplay(Locale.ENGLISH, "JWS signature")
+                .content(signatureContent)
+                .length(signatureContent.length)
+                .contentType("application/octet-stream")
+                .build());
+        return unsignedStatement.withAttachments(signedAttachments);
 
       } catch (final UnknownClassException | ExceptionInInitializerError e) {
         throw new IllegalStateException(
@@ -191,8 +188,6 @@ public class Statement implements CoreStatement {
             """,
             e);
       }
-
-      return build();
     }
 
     /**
