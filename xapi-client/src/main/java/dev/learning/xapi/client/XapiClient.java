@@ -14,6 +14,7 @@ import dev.learning.xapi.model.Verb;
 import java.net.URI;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -1146,7 +1147,8 @@ public class XapiClient {
    * XapiClient#getStatements(GetStatementsRequest)}. If more Statements are available it
    * automatically loads them from the server.
    *
-   * <p>Both {@link #hasNext()} and {@link #next()} may block while fetching additional pages.
+   * <p>Both {@link #hasNext()} and {@link #next()} may block while fetching additional pages. A
+   * cycle of empty pages causes an {@link IllegalStateException}.
    *
    * @author István Rátkai (Selindek)
    */
@@ -1182,7 +1184,12 @@ public class XapiClient {
 
     @Override
     public boolean hasNext() {
+      final var visitedMore = new HashSet<URI>();
       while (!statements.hasNext() && more != null) {
+        if (!visitedMore.add(more)) {
+          throw new IllegalStateException(
+              "Statement pagination cycle without returning statements");
+        }
         init(getMoreStatements(r -> r.more(more)).block());
       }
       return statements.hasNext();

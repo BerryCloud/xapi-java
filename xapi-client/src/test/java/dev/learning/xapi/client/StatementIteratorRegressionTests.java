@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -25,6 +27,46 @@ class StatementIteratorRegressionTests {
 
   private static final String FIRST = "c0aaea0b-252b-4d9d-b7ad-46c541572570";
   private static final String SECOND = "4ed0209a-f50f-4f57-8602-ba5f981d211a";
+
+  @ParameterizedTest
+  @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+  void emptyPaginationCyclesFailInsteadOfLooping(boolean cyclic, boolean directNext) {
+    final var firstPage = page(null, "/statements/more/1");
+    final var iterator =
+        (cyclic
+                ? client(firstPage, page(null, "/statements/more/2"), firstPage, page(FIRST, ""))
+                : client(firstPage, firstPage, page(FIRST, "")))
+            .getStatementIterator()
+            .block(Duration.ofSeconds(5));
+
+    final var error =
+        assertThrows(
+            IllegalStateException.class,
+            () -> {
+              if (directNext) {
+                iterator.next();
+              } else {
+                iterator.hasNext();
+              }
+            });
+    assertEquals("Statement pagination cycle without returning statements", error.getMessage());
+  }
+
+  @Test
+  void moreLinkMayBeReusedAfterReturningStatements() {
+    final var iterator =
+        client(
+                page(FIRST, "/statements/more/1"),
+                page(SECOND, "/statements/more/1"),
+                page(null, ""))
+            .getStatementIterator()
+            .block(Duration.ofSeconds(5));
+
+    assertEquals(UUID.fromString(FIRST), iterator.next().getId());
+    assertTrue(iterator.hasNext());
+    assertEquals(UUID.fromString(SECOND), iterator.next().getId());
+    assertFalse(iterator.hasNext());
+  }
 
   @Test
   void nextSkipsEmptyIntermediatePages() {
