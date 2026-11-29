@@ -168,12 +168,10 @@ class Jackson3AutoConfigurationTest {
               assertEquals(
                   new PlainRecord("test"),
                   sharedMapper.readValue("{\"nullable_value\":\"test\"}", PlainRecord.class));
+              JsonMapper xapiMapper = context.getBean("xapiJsonMapper", JsonMapper.class);
               assertThrows(
                   JacksonException.class,
-                  () ->
-                      context
-                          .getBean("xapiJsonMapper", JsonMapper.class)
-                          .readValue("{\"actor\":null}", Statement.class));
+                  () -> xapiMapper.readValue("{\"actor\":null}", Statement.class));
             });
   }
 

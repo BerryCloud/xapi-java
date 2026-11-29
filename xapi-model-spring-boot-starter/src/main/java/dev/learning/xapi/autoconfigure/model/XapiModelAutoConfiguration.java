@@ -53,7 +53,6 @@ import tools.jackson.databind.type.LogicalType;
 public class XapiModelAutoConfiguration {
 
   @Bean(defaultCandidate = false)
-  @Qualifier("xapiJsonMapper")
   JsonMapper xapiJsonMapper(JacksonValidationProperties properties) {
     var builder =
         JsonMapper.builder()
