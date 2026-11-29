@@ -56,6 +56,9 @@ public class XapiClientAutoConfiguration {
 
     configurers.forEach(c -> c.accept(builder));
 
-    return new XapiClient(builder);
+    return new XapiClient(
+        builder,
+        Math.toIntExact(properties.getMaxAttachmentSize().toBytes()),
+        properties.getMaxTotalAttachmentSize().toBytes());
   }
 }

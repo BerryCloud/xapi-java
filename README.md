@@ -60,16 +60,23 @@ If you need more specific customization (eg. your LRS needs specific headers, or
 
 ### Advanced Configuration
 
-The xAPI Java Client uses the Spring WebClient. Spring WebClient has default memory limit of 256KB for buffering data. If this limit is exceeded then a DataBufferLimitException will be thrown.
+Plain JSON responses and the JSON part of `multipart/mixed` responses use the same WebClient
+JSON codec. The default JSON buffering limit is 256 KiB. Set
+`spring.http.codecs.max-in-memory-size` in Spring Boot, or configure
+`builder.codecs(c -> c.defaultCodecs().maxInMemorySize(bytes))` when building a client directly.
 
-The default memory limit of 256KB for buffering data could be exceeded if the LRS returns a large number of Statements or if the Statements contain attachments.
+Multipart statement responses also have byte limits for binary and text attachments.
+`xapi.client.max-attachment-size` defaults to 1 MiB per attachment part and
+`xapi.client.max-total-attachment-size` defaults to 16 MiB across attachment parts in one response.
+Each part counts toward the total once per matching attachment reference, with a minimum of one
+count per part. Exceeding an attachment limit causes a
+`DecodingException` with a `DataBufferLimitException` as its cause. The direct constructor
+`new XapiClient(builder, maxAttachmentBytes, maxTotalAttachmentBytes)` takes both limits in bytes.
 
-It is possible to set the memory limit for buffering data with the `spring.codec.max-in-memory-size` property.
-
-Example:
-
-```
-spring.codec.max-in-memory-size=1MB
+```properties
+spring.http.codecs.max-in-memory-size=1MB
+xapi.client.max-attachment-size=2MB
+xapi.client.max-total-attachment-size=8MB
 ```
 
 ### Statement Resource
