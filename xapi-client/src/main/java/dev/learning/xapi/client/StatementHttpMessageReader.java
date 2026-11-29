@@ -7,11 +7,10 @@ package dev.learning.xapi.client;
 import dev.learning.xapi.model.Attachment;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementResult;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.springframework.core.ResolvableType;
-import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.codec.DecodingException;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -76,23 +75,23 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
       ReactiveHttpInputMessage inputMessage,
       Map<String, Object> hints) {
 
-    return this.partReader
-        .read(elementType, inputMessage, hints)
-        .collectList()
-        .flatMap(list -> toStatement(elementType, list));
+    return Mono.usingWhen(
+        this.partReader.read(elementType, inputMessage, hints).collectList(),
+        parts -> toStatement(elementType, parts),
+        parts -> Flux.fromIterable(parts).concatMap(Part::delete).then());
   }
 
   private Mono<Object> toStatement(ResolvableType elementType, List<Part> parts) {
 
     if (parts.isEmpty()) {
-      return null;
+      return Mono.empty();
     }
 
     final var jsonPart = parts.get(0);
     final var jsonType = jsonPart.headers().getContentType();
 
     if (!MediaType.APPLICATION_JSON.isCompatibleWith(jsonType)) {
-      return null;
+      return Mono.error(new DecodingException("The first multipart part must be JSON"));
     }
 
     // Create a virtual response from the the first (json) part...
@@ -102,37 +101,40 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
             .headers(headers -> headers.addAll(jsonPart.headers()))
             .build();
 
-    // ... and use the default extractors to extract its content to a Statement/StatementResult
-    Flux<Object> partDataFlux = jsonResponse.bodyToFlux(elementType.toClass());
-
-    // merge the attachment parts contents with it
-    for (var i = 1; i < parts.size(); i++) {
-      partDataFlux = partDataFlux.mergeWith(parts.get(i).content());
-    }
-
-    // Now we have direct access to all the data
-    return partDataFlux
-        .collectList()
-        .map(
-            partData -> {
-              // the first part's data is the Statement / StatementResult
-              final var object = partData.get(0);
+    return jsonResponse
+        .bodyToMono(elementType.toClass())
+        .flatMap(
+            object -> {
               final var statements =
-                  object instanceof final Statement statement
-                      ? Arrays.asList(statement)
+                  object instanceof Statement statement
+                      ? List.of(statement)
                       : ((StatementResult) object).getStatements();
+              // Keep each part's hash and full content together. A part may emit many buffers.
+              return Flux.fromIterable(parts.subList(1, parts.size()))
+                  .concatMap(part -> readAttachmentContent(statements, part))
+                  .then(Mono.just(object));
+            });
+  }
 
-              for (var i = 1; i < partData.size(); i++) {
-                final var buffer = (DataBuffer) partData.get(i);
+  private Mono<Void> readAttachmentContent(List<Statement> statements, Part part) {
+    final var sha2 = part.headers().getFirst("X-Experience-API-Hash");
+    if (sha2 == null) {
+      return Mono.error(new DecodingException("Attachment part is missing X-Experience-API-Hash"));
+    }
+    return DataBufferUtils.join(part.content())
+        .map(
+            buffer -> {
+              try {
                 final var content = new byte[buffer.readableByteCount()];
                 buffer.read(content);
+                return content;
+              } finally {
                 DataBufferUtils.release(buffer);
-                final var sha2 = parts.get(i).headers().getFirst("X-Experience-API-Hash");
-                injectAttachmentContent(statements, sha2, content);
               }
-
-              return object;
-            });
+            })
+        .defaultIfEmpty(new byte[0])
+        .doOnNext(content -> injectAttachmentContent(statements, sha2, content))
+        .then();
   }
 
   /** Inject the content into each {@link Attachment} in each statements with the matching sha2. */
