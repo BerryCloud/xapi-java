@@ -1146,6 +1146,8 @@ public class XapiClient {
    * XapiClient#getStatements(GetStatementsRequest)}. If more Statements are available it
    * automatically loads them from the server.
    *
+   * <p>Both {@link #hasNext()} and {@link #next()} may block while fetching additional pages.
+   *
    * @author István Rátkai (Selindek)
    */
   @RequiredArgsConstructor
@@ -1180,16 +1182,16 @@ public class XapiClient {
 
     @Override
     public boolean hasNext() {
-      return statements.hasNext() || more != null;
+      while (!statements.hasNext() && more != null) {
+        init(getMoreStatements(r -> r.more(more)).block());
+      }
+      return statements.hasNext();
     }
 
     @Override
     public Statement next() {
-      if (!statements.hasNext()) {
-        if (more == null) {
-          throw new NoSuchElementException();
-        }
-        init(getMoreStatements(r -> r.more(more)).block());
+      if (!hasNext()) {
+        throw new NoSuchElementException();
       }
       return statements.next();
     }
