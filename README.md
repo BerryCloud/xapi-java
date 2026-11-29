@@ -65,7 +65,8 @@ JSON codec. The default JSON buffering limit is 256 KiB. Set
 `spring.http.codecs.max-in-memory-size` in Spring Boot, or configure
 `builder.codecs(c -> c.defaultCodecs().maxInMemorySize(bytes))` when building a client directly.
 
-Multipart statement responses also have byte limits for binary and text attachments.
+Multipart statement responses support up to 50 parts, including the JSON part. Binary and text
+attachments also have byte limits.
 `xapi.client.max-attachment-size` defaults to 1 MiB per attachment part and
 `xapi.client.max-total-attachment-size` defaults to 16 MiB across attachment parts in one response.
 The per-part limit accepts values from 0 to 2,147,483,647 bytes. Each part counts toward the total

@@ -195,14 +195,18 @@ class XapiClientMultipartDecodingTests {
     assertReleased(allocated);
   }
 
-  @Test
-  void cancellingAnUnfinishedAttachmentReleasesBuffers() {
-    final var attachment = Attachment.builder().content("a".repeat(4096)).build();
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void cancellingAnUnfinishedPartReleasesBuffers(boolean jsonPart) {
     final var allocated = new ArrayList<ByteBuf>();
     final var waiting = new AtomicBoolean();
+    final var partialBody =
+        jsonPart
+            ? pooledBody(JSON_PART + "{\"actor\":{\"name\":\"", allocated, false)
+            : pooledAttachmentBody(
+                Attachment.builder().content("a".repeat(4096)).build(), allocated, false);
     final var body =
-        pooledAttachmentBody(attachment, allocated, false)
-            .concatWith(Flux.<DataBuffer>never().doOnSubscribe(s -> waiting.set(true)));
+        partialBody.concatWith(Flux.<DataBuffer>never().doOnSubscribe(s -> waiting.set(true)));
     final var client = clientWithPooledResponse(body, 8192);
 
     final var subscription = getFirstStatement(client, false).subscribe();
@@ -216,13 +220,18 @@ class XapiClientMultipartDecodingTests {
 
   private static Flux<DataBuffer> pooledAttachmentBody(
       Attachment attachment, List<ByteBuf> allocated, boolean complete) {
-    final var factory = new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT);
     final var headers =
         JSON_PART
             + attachmentJson(false, attachment)
             + attachmentHeader(attachment, "application/octet-stream");
+    return pooledBody(headers, allocated, complete);
+  }
+
+  private static Flux<DataBuffer> pooledBody(
+      String start, List<ByteBuf> allocated, boolean complete) {
+    final var factory = new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT);
     final var contents =
-        Flux.just(headers, "a".repeat(1024), "a".repeat(1024), "a".repeat(1024), "a".repeat(1024));
+        Flux.just(start, "a".repeat(1024), "a".repeat(1024), "a".repeat(1024), "a".repeat(1024));
     return (complete ? contents.concatWithValues(END) : contents)
         .map(
             chunk -> {

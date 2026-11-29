@@ -73,6 +73,7 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
     this.maxTotalAttachmentBytes = maxTotalAttachmentBytes;
     // Spring buffers text/plain parts without a filename as form fields.
     this.partReader.setMaxInMemorySize((int) Math.min(maxAttachmentBytes, maxTotalAttachmentBytes));
+    // Preserve the default part limit of Spring's previous multipart reader.
     this.partReader.setMaxParts(50);
   }
 
