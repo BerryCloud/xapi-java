@@ -29,7 +29,9 @@ import reactor.core.publisher.Flux;
 class StatementHttpMessageReaderTests {
 
   @ParameterizedTest
-  @CsvSource({"false,", "true,", "false,text/plain", "true,text/plain"})
+  @CsvSource(
+      value = {"false,MISSING", "true,MISSING", "false,text/plain", "true,text/plain"},
+      nullValues = "MISSING")
   void missingOrNonJsonContentTypeProducesDecodingError(boolean result, String contentType) {
     final var header = contentType == null ? "" : "Content-Type: " + contentType + "\r\n";
     final var request =
@@ -37,14 +39,11 @@ class StatementHttpMessageReaderTests {
             .contentType(MediaType.parseMediaType("multipart/mixed; boundary=boundary"))
             .body("--boundary\r\n" + header + "\r\n{}\r\n--boundary--\r\n");
     final var type = result ? StatementResult.class : Statement.class;
+    final var decoded =
+        new StatementHttpMessageReader().readMono(ResolvableType.forClass(type), request, Map.of());
+    final var timeout = Duration.ofSeconds(5);
 
-    final var error =
-        assertThrows(
-            DecodingException.class,
-            () ->
-                new StatementHttpMessageReader()
-                    .readMono(ResolvableType.forClass(type), request, Map.of())
-                    .block(Duration.ofSeconds(5)));
+    final var error = assertThrows(DecodingException.class, () -> decoded.block(timeout));
 
     assertEquals("The first multipart part must be JSON", error.getMessage());
   }
