@@ -22,139 +22,61 @@ import dev.learning.xapi.model.validation.internal.validators.StatementRevisionV
 import dev.learning.xapi.model.validation.internal.validators.StatementVerbValidator;
 import dev.learning.xapi.model.validation.internal.validators.StatementsValidator;
 import dev.learning.xapi.model.validation.internal.validators.VariantValidatorForUuid;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.config.BeanPostProcessor;
-import org.springframework.boot.autoconfigure.AutoConfigureBefore;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
-import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.boot.http.converter.autoconfigure.ServerHttpMessageConvertersCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
+import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.type.LogicalType;
 
 /**
- * XapiModelAutoConfiguration.
+ * Configures xAPI model validation and JSON mapping.
+ *
+ * <p>For direct xAPI JSON reads or writes, inject a {@link JsonMapper} qualified with {@code
+ * xapiJsonMapper}.
  *
  * @author István Rátkai (Selindek)
  */
-@Configuration
-@AutoConfigureBefore(JacksonAutoConfiguration.class)
+@AutoConfiguration
+@EnableConfigurationProperties(XapiModelAutoConfiguration.JacksonValidationProperties.class)
 public class XapiModelAutoConfiguration {
 
-  /**
-   * SingleValueArrayCustomizer.
-   *
-   * @return the customizer bean
-   */
-  @Bean
-  public JsonMapperBuilderCustomizer singleValueArrayCustomizer() {
-    return builder ->
-        builder
+  @Bean(defaultCandidate = false)
+  JsonMapper xapiJsonMapper(JacksonValidationProperties properties) {
+    var builder =
+        JsonMapper.builder()
             .enable(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
             // The existing models have constant final objectType fields.
             .enable(MapperFeature.ALLOW_FINAL_FIELDS_AS_MUTATORS)
-            .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY);
-  }
+            .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
+            .configure(
+                DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, properties.validateProperties())
+            .configure(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, properties.validateJson());
 
-  /**
-   * ValidateObjectTypeCustomizer.
-   *
-   * @return the customizer bean
-   */
-  @Bean
-  @ConditionalOnProperty(
-      name = "xapi.model.validateObjectType",
-      havingValue = "true",
-      matchIfMissing = true)
-  public JsonMapperBuilderCustomizer validateObjectTypeCustomizer() {
-    return builder -> builder.addModule(new XapiStrictObjectTypeModule());
-  }
-
-  /**
-   * ValidateLocaleCustomizer.
-   *
-   * @return the customizer bean
-   */
-  @Bean
-  @ConditionalOnProperty(
-      name = "xapi.model.validateLocale",
-      havingValue = "true",
-      matchIfMissing = true)
-  public JsonMapperBuilderCustomizer validateLocaleCustomizer() {
-    return builder -> builder.addModule(new XapiStrictLocaleModule());
-  }
-
-  /**
-   * ValidateTimestampCustomizer.
-   *
-   * @return the customizer bean
-   */
-  @Bean
-  @ConditionalOnProperty(
-      name = "xapi.model.validateTimestamp",
-      havingValue = "true",
-      matchIfMissing = true)
-  public JsonMapperBuilderCustomizer validateTimestampCustomizer() {
-    return builder -> builder.addModule(new XapiStrictTimestampModule());
-  }
-
-  /**
-   * ValidateNullValuesCustomizer.
-   *
-   * @return the customizer bean
-   */
-  @Bean
-  @ConditionalOnProperty(
-      name = "xapi.model.validateNullValues",
-      havingValue = "true",
-      matchIfMissing = true)
-  public JsonMapperBuilderCustomizer validateNullValuesCustomizer() {
-    return builder -> builder.addModule(new XapiStrictNullValuesModule());
-  }
-
-  /**
-   * ValidatePropertiesCustomizer.
-   *
-   * @return the customizer bean
-   */
-  @Bean
-  @ConditionalOnProperty(
-      name = "xapi.model.validateProperties",
-      havingValue = "true",
-      matchIfMissing = true)
-  public JsonMapperBuilderCustomizer validatePropertiesCustomizer() {
-    return builder -> builder.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-  }
-
-  /**
-   * ValidateJsonCustomizer.
-   *
-   * @param validateJson whether trailing JSON tokens must be rejected
-   * @return the customizer bean
-   */
-  @Bean
-  public JsonMapperBuilderCustomizer validateJsonCustomizer(
-      @Value("${xapi.model.validateJson:true}") boolean validateJson) {
-    return builder ->
-        builder.configure(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, validateJson);
-  }
-
-  /**
-   * ValidateLiteralsCustomizer.
-   *
-   * @return the customizer bean
-   */
-  @Bean
-  @ConditionalOnProperty(
-      name = "xapi.model.validateLiterals",
-      havingValue = "true",
-      matchIfMissing = true)
-  public JsonMapperBuilderCustomizer validateLiteralsCustomizer() {
-    return builder -> {
+    if (properties.validateObjectType()) {
+      builder.addModule(new XapiStrictObjectTypeModule());
+    }
+    if (properties.validateLocale()) {
+      builder.addModule(new XapiStrictLocaleModule());
+    }
+    if (properties.validateTimestamp()) {
+      builder.addModule(new XapiStrictTimestampModule());
+    }
+    if (properties.validateNullValues()) {
+      builder.addModule(new XapiStrictNullValuesModule());
+    }
+    if (properties.validateLiterals()) {
       builder.withCoercionConfig(
           LogicalType.Boolean,
           config -> config.setCoercion(CoercionInputShape.String, CoercionAction.Fail));
@@ -167,7 +89,30 @@ public class XapiModelAutoConfiguration {
       builder.withCoercionConfig(
           LogicalType.Integer,
           config -> config.setCoercion(CoercionInputShape.String, CoercionAction.Fail));
-    };
+    }
+
+    return builder.build();
+  }
+
+  @ConfigurationProperties("xapi.model")
+  record JacksonValidationProperties(
+      @DefaultValue("true") boolean validateJson,
+      @DefaultValue("true") boolean validateProperties,
+      @DefaultValue("true") boolean validateObjectType,
+      @DefaultValue("true") boolean validateLocale,
+      @DefaultValue("true") boolean validateTimestamp,
+      @DefaultValue("true") boolean validateNullValues,
+      @DefaultValue("true") boolean validateLiterals) {}
+
+  @Configuration(proxyBeanMethods = false)
+  @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+  static class XapiWebConfiguration {
+
+    @Bean
+    ServerHttpMessageConvertersCustomizer xapiHttpMessageConverters(
+        @Qualifier("xapiJsonMapper") JsonMapper mapper) {
+      return builder -> builder.addCustomConverter(new XapiJacksonHttpMessageConverter(mapper));
+    }
   }
 
   /**

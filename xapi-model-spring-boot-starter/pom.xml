@@ -10,6 +10,11 @@
   <name>xAPI Spring Boot Starter</name>
   <description>learning.dev Spring Boot Starter</description>
 
+  <properties>
+    <!-- The sample server runs its HTTP tests after the starter tests in the reactor. -->
+    <sonar.coverage.jacoco.xmlReportPaths>${project.basedir}/../samples/xapi-server/target/site/jacoco-aggregate/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>

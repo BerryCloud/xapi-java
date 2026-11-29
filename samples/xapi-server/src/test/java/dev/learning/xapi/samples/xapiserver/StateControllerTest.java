@@ -482,6 +482,7 @@ class StateControllerTest {
           "null",
           "[]",
           "{\"objectType\":\"Group\",\"mbox\":\"mailto:a@example.com\"}",
+          "{\"mbox\":\"mailto:a@example.com\",\"name\":null}",
           "{}",
           "{\"mbox\":\"invalid\"}",
           "{\"mbox\":\"mailto:a@example.com\",\"openid\":\"https://example.com\"}"

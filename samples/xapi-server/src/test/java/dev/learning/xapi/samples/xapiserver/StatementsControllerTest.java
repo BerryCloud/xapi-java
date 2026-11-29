@@ -11,8 +11,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.learning.xapi.autoconfigure.model.XapiModelAutoConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -27,9 +29,8 @@ import org.springframework.test.web.servlet.MockMvc;
  * @author István Rátkai (Selindek)
  */
 @Import(StatementConsistency.class)
-@WebMvcTest(
-    value = {StatementController.class},
-    properties = "spring.jackson.deserialization.ACCEPT_SINGLE_VALUE_AS_ARRAY = true")
+@ImportAutoConfiguration(XapiModelAutoConfiguration.class)
+@WebMvcTest(StatementController.class)
 class StatementControllerTest {
 
   @Autowired private MockMvc mvc;
