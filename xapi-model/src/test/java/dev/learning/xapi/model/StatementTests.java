@@ -14,7 +14,6 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
-import static org.hamcrest.Matchers.startsWith;
 
 import dev.learning.xapi.jackson.JjwtDeserializer;
 import dev.learning.xapi.jackson.XapiStrictLocaleModule;
@@ -33,6 +32,7 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1419,63 +1419,55 @@ class StatementTests {
   }
 
   @Test
-  void whenSigningStatementThenSignatureIsExpected() throws NoSuchAlgorithmException {
-
-    final var keyPairGenerator = KeyPairGenerator.getInstance("RSA");
-    keyPairGenerator.initialize(2048);
-    final var keyPair = keyPairGenerator.generateKeyPair();
-
-    // When Signing Statement
-    final var extensions = new LinkedHashMap<URI, Object>();
-    extensions.put(URI.create("http://name"), "Kilby");
-
-    final var account =
-        Account.builder().homePage(URI.create("https://example.com")).name("13936749").build();
-
-    final var statement =
+  void whenSigningStatementThenPayloadMatchesUnsignedStatement() {
+    final var keys = Jwts.SIG.RS512.keyPair().build();
+    final var attachment =
+        Attachment.builder()
+            .usageType(URI.create("https://example.com/attachments/notes"))
+            .addDisplay(Locale.ENGLISH, "Notes")
+            .contentType("text/plain")
+            .content("Notes")
+            .length(5)
+            .build();
+    final var builder =
         Statement.builder()
             .id(UUID.fromString("4b9175ba-367d-4b93-990b-34d4180039f1"))
-            .agentActor(a -> a.name("A N Other"))
-            .verb(
-                v ->
-                    v.id(URI.create("http://example.com/xapi/verbs#sent-a-statement"))
-                        .addDisplay(Locale.US, "attended"))
-            .result(r -> r.success(true).completion(true).response("Response").duration("P1D"))
-            .context(
-                c ->
-                    c.registration(UUID.fromString("ec531277-b57b-4c15-8d91-d292c5b2b8f7"))
-                        .agentInstructor(a -> a.name("A N Other").account(account))
-                        .team(t -> t.name("Team").mbox("mailto:team@example.com"))
-                        .platform("Example virtual meeting software")
-                        .language(Locale.ENGLISH)
-                        .statementReference(
-                            s -> s.id(UUID.fromString("6690e6c9-3ef0-4ed3-8b37-7f3964730bee"))))
-            .timestamp(Instant.parse("2013-05-18T05:32:34.804+00:00"))
-            .stored(Instant.parse("2013-05-18T05:32:34.804+00:00"))
-            .agentAuthority(a -> a.account(account))
-            .activityObject(
-                a ->
-                    a.id("http://www.example.com/meetings/occurances/34534")
-                        .definition(
-                            d ->
-                                d.addName(
-                                        Locale.UK,
-                                        "A simple Experience API statement. Note that the LRS does not need to have any prior information about the Actor (learner), the verb, or the Activity/object.")
-                                    .addDescription(
-                                        Locale.UK,
-                                        "A simple Experience API statement. Note that the LRS does not need to have any prior information about the Actor (learner), the verb, or the Activity/object.")
-                                    .type(URI.create("http://adlnet.gov/expapi/activities/meeting"))
-                                    .moreInfo(
-                                        URI.create("http://virtualmeeting.example.com/345256"))
-                                    .extensions(extensions)))
-            .version("1.0.0")
-            .signAndBuild(keyPair.getPrivate());
+            .agentActor(a -> a.mbox("mailto:learner@example.com"))
+            .verb(Verb.COMPLETED)
+            .activityObject(a -> a.id("https://example.com/activity"))
+            .timestamp(Instant.parse("2025-01-01T12:34:56.789Z"))
+            .stored(Instant.parse("2025-01-01T12:35:00Z"))
+            .agentAuthority(a -> a.mbox("mailto:lrs@example.com"))
+            .version("1.0.3")
+            .addAttachment(attachment);
+    final var unsignedStatement = builder.build();
+    final var unsignedJson =
+        objectMapper.readTree(objectMapper.writeValueAsBytes(unsignedStatement));
 
-    // Then Signature is Expected
+    final var signedStatement = builder.signAndBuild(keys.getPrivate());
+    assertThat(signedStatement.getAttachments(), hasSize(2));
+    final var signature = signedStatement.getAttachments().getLast();
     assertThat(
-        new String(statement.getAttachments().get(0).getContent(), StandardCharsets.UTF_8),
-        startsWith(
-            "eyJhbGciOiJSUzUxMiJ9.eyJhY3RvciI6eyJuYW1lIjoiQSBOIE90aGVyIn0sInJlc3VsdCI6eyJzdWNjZXNzIjp0cnVlLCJjb21wbGV0aW9uIjp0cnVlLCJyZXNwb25zZSI6IlJlc3BvbnNlIiwiZHVyYXRpb24iOiJQMUQifSwidmVyYiI6eyJpZCI6Imh0dHA6Ly9leGFtcGxlLmNvbS94YXBpL3ZlcmJzI3NlbnQtYS1zdGF0ZW1lbnQiLCJkaXNwbGF5Ijp7ImVuLVVTIjoiYXR0ZW5kZWQifX0sImNvbnRleHQiOnsicmVnaXN0cmF0aW9uIjoiZWM1MzEyNzctYjU3Yi00YzE1LThkOTEtZDI5MmM1YjJiOGY3IiwiaW5zdHJ1Y3RvciI6eyJuYW1lIjoiQSBOIE90aGVyIiwiYWNjb3VudCI6eyJob21lUGFnZSI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJuYW1lIjoiMTM5MzY3NDkifX0sInRlYW0iOnsibmFtZSI6IlRlYW0iLCJtYm94IjoibWFpbHRvOnRlYW1AZXhhbXBsZS5jb20iLCJvYmplY3RUeXBlIjoiR3JvdXAifSwicGxhdGZvcm0iOiJFeGFtcGxlIHZpcnR1YWwgbWVldGluZyBzb2Z0d2FyZSIsImxhbmd1YWdlIjoiZW4iLCJzdGF0ZW1lbnQiOnsiaWQiOiI2NjkwZTZjOS0zZWYwLTRlZDMtOGIzNy03ZjM5NjQ3MzBiZWUiLCJvYmplY3RUeXBlIjoiU3RhdGVtZW50UmVmIn19LCJvYmplY3QiOnsiaWQiOiJodHRwOi8vd3d3LmV4YW1wbGUuY29tL21lZXRpbmdzL29jY3VyYW5jZXMvMzQ1MzQiLCJkZWZpbml0aW9uIjp7Im5hbWUiOnsiZW4tR0IiOiJBIHNpbXBsZSBFeHBlcmllbmNlIEFQSSBzdGF0ZW1lbnQuIE5vdGUgdGhhdCB0aGUgTFJTIGRvZXMgbm90IG5lZWQgdG8gaGF2ZSBhbnkgcHJpb3IgaW5mb3JtYXRpb24gYWJvdXQgdGhlIEFjdG9yIChsZWFybmVyKSwgdGhlIHZlcmIsIG9yIHRoZSBBY3Rpdml0eS9vYmplY3QuIn0sImRlc2NyaXB0aW9uIjp7ImVuLUdCIjoiQSBzaW1wbGUgRXhwZXJpZW5jZSBBUEkgc3RhdGVtZW50LiBOb3RlIHRoYXQgdGhlIExSUyBkb2VzIG5vdCBuZWVkIHRvIGhhdmUgYW55IHByaW9yIGluZm9ybWF0aW9uIGFib3V0IHRoZSBBY3RvciAobGVhcm5lciksIHRoZSB2ZXJiLCBvciB0aGUgQWN0aXZpdHkvb2JqZWN0LiJ9LCJ0eXBlIjoiaHR0cDovL2FkbG5ldC5nb3YvZXhwYXBpL2FjdGl2aXRpZXMvbWVldGluZyIsIm1vcmVJbmZvIjoiaHR0cDovL3ZpcnR1YWxtZWV0aW5nLmV4YW1wbGUuY29tLzM0NTI1NiIsImV4dGVuc2lvbnMiOnsiaHR0cDovL25hbWUiOiJLaWxieSJ9fX19."));
+        signature.getUsageType(), is(URI.create("http://adlnet.gov/expapi/attachments/signature")));
+    assertThat(signature.getContentType(), is("application/octet-stream"));
+    final var token = new String(signature.getContent(), StandardCharsets.UTF_8);
+    final var jws =
+        Jwts.parser()
+            .json(new JjwtDeserializer())
+            .verifyWith(keys.getPublic())
+            .build()
+            .parseSignedClaims(token);
+    assertThat(jws.getHeader().getAlgorithm(), is("RS512"));
+
+    final var payload = objectMapper.readTree(Base64.getUrlDecoder().decode(token.split("\\.")[1]));
+    assertThat(payload, is(unsignedJson));
+    final var payloadAttachments = payload.get("attachments");
+    assertThat(payloadAttachments.size(), is(1));
+    Assertions.assertFalse(payloadAttachments.get(0).has("content"));
+    final var signedJson = objectMapper.readTree(objectMapper.writeValueAsBytes(signedStatement));
+    assertThat(signedJson.get("attachments").get(0), is(payloadAttachments.get(0)));
+    assertThat(
+        objectMapper.readTree(objectMapper.writeValueAsBytes(unsignedStatement)), is(unsignedJson));
   }
 
   @Test
