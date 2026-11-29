@@ -26,6 +26,7 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.Assert;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -718,6 +719,7 @@ public class XapiClient {
    *
    * @param request The parameters of the put agent profile request
    * @return the ResponseEntity
+   * @throws IllegalArgumentException if the request sets both ETag conditions
    */
   public Mono<ResponseEntity<Void>> putAgentProfile(PutAgentProfileRequest request) {
 
@@ -727,6 +729,9 @@ public class XapiClient {
         .method(request.getMethod())
         .uri(u -> request.url(u, queryParams).build(queryParams))
         .contentType(request.getContentType())
+        .headers(
+            headers ->
+                setProfilePutConditions(headers, request.getIfMatch(), request.getIfNoneMatch()))
         .bodyValue(request.getProfile())
         .retrieve()
         .toBodilessEntity();
@@ -739,6 +744,7 @@ public class XapiClient {
    *
    * @param request The Consumer Builder for the put agent profile request
    * @return the ResponseEntity
+   * @throws IllegalArgumentException if the request sets both ETag conditions
    */
   public Mono<ResponseEntity<Void>> putAgentProfile(
       Consumer<PutAgentProfileRequest.Builder<?, ?>> request) {
@@ -912,6 +918,7 @@ public class XapiClient {
    *
    * @param request The parameters of the put activity profile request
    * @return the ResponseEntity
+   * @throws IllegalArgumentException if the request sets both ETag conditions
    */
   public Mono<ResponseEntity<Void>> putActivityProfile(PutActivityProfileRequest request) {
 
@@ -921,6 +928,9 @@ public class XapiClient {
         .method(request.getMethod())
         .uri(u -> request.url(u, queryParams).build(queryParams))
         .contentType(request.getContentType())
+        .headers(
+            headers ->
+                setProfilePutConditions(headers, request.getIfMatch(), request.getIfNoneMatch()))
         .bodyValue(request.getActivityProfile())
         .retrieve()
         .toBodilessEntity();
@@ -933,6 +943,7 @@ public class XapiClient {
    *
    * @param request The Consumer Builder for the put activity profile request
    * @return the ResponseEntity
+   * @throws IllegalArgumentException if the request sets both ETag conditions
    */
   public Mono<ResponseEntity<Void>> putActivityProfile(
       Consumer<PutActivityProfileRequest.Builder<?, ?>> request) {
@@ -942,6 +953,19 @@ public class XapiClient {
     request.accept(builder);
 
     return putActivityProfile(builder.build());
+  }
+
+  private static void setProfilePutConditions(
+      HttpHeaders headers, String ifMatch, String ifNoneMatch) {
+    Assert.isTrue(
+        ifMatch == null || ifNoneMatch == null,
+        "A profile PUT accepts at most one of If-Match and If-None-Match");
+    if (ifMatch != null) {
+      headers.set(HttpHeaders.IF_MATCH, ifMatch);
+    }
+    if (ifNoneMatch != null) {
+      headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
+    }
   }
 
   /**
