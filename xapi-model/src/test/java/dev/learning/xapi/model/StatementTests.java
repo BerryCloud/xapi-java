@@ -8,6 +8,7 @@ import static com.jayway.jsonpath.matchers.JsonPathMatchers.hasJsonPath;
 import static com.jayway.jsonpath.matchers.JsonPathMatchers.hasNoJsonPath;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
@@ -689,6 +690,21 @@ class StatementTests {
     assertThat(statement.getAttachments(), is(List.of(attachment)));
     assertThat(replacement.getAttachments(), is(List.of(attachment)));
     assertThat(builder.build().getAttachments(), is(List.of(attachment)));
+  }
+
+  @Test
+  void whenValidatingStatementThenAttachmentConstraintsAreApplied() {
+    final var attachment = Attachment.builder().build();
+    final var subStatement = SubStatement.builder().addAttachment(attachment).build();
+    final var statement =
+        Statement.builder().object(subStatement).addAttachment(attachment).build();
+
+    final var paths =
+        validator.validate(statement).stream()
+            .map(violation -> violation.getPropertyPath().toString())
+            .toList();
+
+    assertThat(paths, hasItems("attachments[0].sha2", "object.attachments[0].sha2"));
   }
 
   @Test

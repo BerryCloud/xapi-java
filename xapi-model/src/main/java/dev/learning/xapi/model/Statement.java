@@ -89,9 +89,8 @@ public class Statement implements CoreStatement {
   private String version;
 
   /** Headers for Attachments to the Statement. */
-  @Valid
   @JsonFormat(without = {JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY})
-  private List<Attachment> attachments;
+  private List<@Valid Attachment> attachments;
 
   // **Warning** do not add fields that are not required by the xAPI specification.
 

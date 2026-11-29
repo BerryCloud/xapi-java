@@ -58,7 +58,7 @@ public class SubStatement implements StatementObject, CoreStatement {
   private Instant timestamp;
 
   /** {@inheritDoc} */
-  @Valid private List<Attachment> attachments;
+  private List<@Valid Attachment> attachments;
 
   // **Warning** do not add fields that are not required by the xAPI specification.
 
