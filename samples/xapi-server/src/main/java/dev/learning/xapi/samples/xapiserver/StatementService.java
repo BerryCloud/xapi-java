@@ -6,13 +6,15 @@ package dev.learning.xapi.samples.xapiserver;
 
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementResult;
+import java.math.BigInteger;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.StreamSupport;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -28,6 +30,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 @Service
 public class StatementService {
+
+  private static final int MAX_PAGE_SIZE = 10;
 
   private final Logger log = LoggerFactory.getLogger(StatementService.class);
 
@@ -68,23 +72,37 @@ public class StatementService {
   }
 
   /**
-   * Get multiple Statements.
+   * Gets one page of statements matching the query.
    *
-   * @return populated StatementResults
+   * @param query the filters, ordering and continuation position
+   * @param moreLink constructs the URL for the next page
+   * @return the result page
    */
-  public StatementResult getStatements() {
-
-    log.info("get statements");
-
-    // add custom logic here...
-
-    final var statements =
-        StreamSupport.stream(repository.findAll().spliterator(), false)
-            .limit(10)
-            .map(e -> convertToStatement(e))
-            .toList();
-
-    return StatementResult.builder().statements(statements).more(URI.create("")).build();
+  public StatementResult getStatements(
+      StatementQuery query, Function<StatementQuery.Cursor, URI> moreLink) {
+    final int pageSize =
+        query.limit().signum() == 0
+            ? MAX_PAGE_SIZE
+            : query.limit().min(BigInteger.valueOf(MAX_PAGE_SIZE)).intValueExact();
+    final var cursor = query.cursor();
+    final var rows =
+        repository.findMatchingPage(
+            query.agent() == null ? null : mapper.writeValueAsString(query.agent()),
+            Objects.toString(query.verb(), null),
+            Objects.toString(query.activity(), null),
+            Objects.toString(query.registration(), null),
+            Objects.toString(query.since(), null),
+            Objects.toString(query.until(), null),
+            query.ascending(),
+            cursor == null ? null : cursor.stored().toString(),
+            cursor == null ? null : cursor.id(),
+            pageSize + 1);
+    final var statements = rows.stream().limit(pageSize).map(this::convertToStatement).toList();
+    final var more =
+        rows.size() > pageSize
+            ? moreLink.apply(new StatementQuery.Cursor(statements.getLast()))
+            : URI.create("");
+    return StatementResult.builder().statements(statements).more(more).build();
   }
 
   /**

@@ -30,9 +30,22 @@ public class StatementQueryParametersInterceptor implements HandlerInterceptor {
           "limit",
           "format",
           "attachments",
-          "ascending");
+          "ascending",
+          "cursor");
 
   private static final Set<String> SINGLE_STATEMENT_PARAMETERS = Set.of("format", "attachments");
+
+  private static final Set<String> LIST_PARAMETERS =
+      Set.of(
+          "agent",
+          "verb",
+          "activity",
+          "registration",
+          "since",
+          "until",
+          "limit",
+          "ascending",
+          "cursor");
 
   @Override
   public boolean preHandle(
@@ -56,6 +69,18 @@ public class StatementQueryParametersInterceptor implements HandlerInterceptor {
           throw new ResponseStatusException(
               HttpStatus.BAD_REQUEST, id + " may only be combined with format and attachments");
         }
+      }
+      for (final var name : LIST_PARAMETERS) {
+        final var values = request.getParameterValues(name);
+        if (values != null && (values.length != 1 || values[0].isBlank())) {
+          throw new ResponseStatusException(
+              HttpStatus.BAD_REQUEST, "Invalid " + name + " parameter");
+        }
+      }
+      final var ascending = request.getParameter("ascending");
+      if (ascending != null && !ascending.equals("true") && !ascending.equals("false")) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "ascending must be true or false");
       }
     }
     return true;

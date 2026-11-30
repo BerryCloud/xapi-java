@@ -48,9 +48,22 @@ may only combine that identifier with `format` and `attachments`; the two
 identifier parameters cannot be combined. PUT accepts only `statementId`, and
 statement POST requests accept no query parameters.
 
-This validates parameter names and combinations. Statement filtering and response
-formatting remain incomplete. Valid `since` and `voidedStatementId` requests return
-`501 Not Implemented` until those features are implemented.
+JSON statement lists support `agent`, `verb`, `activity`, `registration`,
+`since`, and `until`. Filters combine with AND. The agent filter matches an
+Agent or Identified Group by identifier in the statement's actor or object, and
+can match an Agent in a Group's members. The activity filter matches an Activity
+object. The time filters use the LRS-assigned `stored` timestamp, with `since`
+exclusive and `until` inclusive.
+
+Lists are newest first by default. Set `ascending=true` for oldest first.
+Statement IDs break ties in the same sort direction. The server returns up to 10
+statements per page when `limit` is omitted, zero, or greater than 10. To continue,
+follow the relative `more` link as returned. An empty `more` string marks the
+final page, and queries with no matches return an empty `statements` array.
+
+Voiding, StatementRef matching, related-agent and related-activity matching,
+and response formatting remain follow-up work. Valid `voidedStatementId`
+requests return `501 Not Implemented`.
 
 ## JSON persistence
 
@@ -58,6 +71,9 @@ The sample uses Spring Boot's auto-configured Jackson 3 mapper for HTTP and the
 xAPI validation modules. Statement documents are stored as Jackson 3 `JsonNode`
 values through Hypersistence Utils `hypersistence-utils-hibernate-73:3.16.0`,
 matching Boot's Hibernate 7.4 line. No separate Jackson 2 mapper is required.
+The list query uses H2 JSON expressions and a SQL function registered at startup
+to query these documents directly, including documents stored by earlier versions
+of the sample.
 
 ## Conformance progress
 

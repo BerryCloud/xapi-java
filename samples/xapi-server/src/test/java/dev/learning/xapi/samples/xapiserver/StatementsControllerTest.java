@@ -5,6 +5,8 @@
 package dev.learning.xapi.samples.xapiserver;
 
 import static org.hamcrest.Matchers.notNullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -16,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.learning.xapi.autoconfigure.model.XapiModelAutoConfiguration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -116,16 +119,16 @@ class StatementControllerTest {
   }
 
   @Test
-  void whenGettingMultipleStatementsWithSinceParameterThenStatusIsNotImplemented()
-      throws Exception {
+  void acceptsSinceWithPositiveZeroOffset() throws Exception {
 
     // When Getting Multiple Statements With Since Parameter
     mvc.perform(get("/xapi/statements?since=2017-03-01T12:30:00.000+00"))
-
-        // Then Status Is Not Implemented
         .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
         .andExpect(header().string("X-Experience-API-Consistent-Through", notNullValue()))
-        .andExpect(status().isNotImplemented());
+        .andExpect(status().isOk());
+    verify(statementService)
+        .getStatements(
+            argThat(query -> Instant.parse("2017-03-01T12:30:00Z").equals(query.since())), any());
   }
 
   @Test
@@ -146,7 +149,7 @@ class StatementControllerTest {
       strings = {
         "unknown", "StatementId", "VoidedStatementId", "Agent", "Verb", "Activity",
         "Registration", "Related_activities", "Related_agents", "Since", "Until", "Limit",
-        "Format", "Attachments", "Ascending"
+        "Format", "Attachments", "Ascending", "Cursor"
       })
   void rejectsUnknownOrIncorrectlyCapitalisedParameters(String parameter) throws Exception {
     mvc.perform(get("/xapi/statements").param(parameter, "value"))
@@ -170,7 +173,8 @@ class StatementControllerTest {
                         "since",
                         "until",
                         "limit",
-                        "ascending")
+                        "ascending",
+                        "cursor")
                     .map(filter -> Arguments.of(id, filter)));
   }
 
@@ -233,7 +237,27 @@ class StatementControllerTest {
                 .param("attachments", "false")
                 .param("ascending", "true"))
         .andExpect(status().isOk());
-    verify(statementService).getStatements();
+    verify(statementService).getStatements(any(StatementQuery.class), any());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "cursor,invalid",
+    "agent,{}",
+    "agent,'{\"objectType\":\"Group\",\"member\":[{\"mbox\":\"mailto:member@example.com\"}]}'",
+    "verb,relative/path",
+    "activity,relative/path",
+    "registration,invalid",
+    "since,invalid",
+    "until,invalid",
+    "limit,-1",
+    "limit,1.5",
+    "limit,0x1",
+    "ascending,1"
+  })
+  void rejectsInvalidListParameterValues(String name, String value) throws Exception {
+    mvc.perform(get("/xapi/statements").param(name, value)).andExpect(status().isBadRequest());
+    verifyNoInteractions(statementService);
   }
 
   @Test
