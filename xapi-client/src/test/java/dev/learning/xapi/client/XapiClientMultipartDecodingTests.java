@@ -187,7 +187,7 @@ class XapiClientMultipartDecodingTests {
       assertThat(nested.getAttachments().getFirst().getContent()).containsExactly(bytes);
       assertThat(nested.getAttachments().getLast().getFileUrl()).isEqualTo(fileUrl);
       assertThat(nested.getAttachments().getLast().hasContent()).isFalse();
-      assertThatThrownBy(() -> nested.getAttachments().clear())
+      assertThatThrownBy(nested.getAttachments()::clear)
           .isInstanceOf(UnsupportedOperationException.class);
     }
   }
@@ -233,9 +233,7 @@ class XapiClientMultipartDecodingTests {
             + attachmentHeader(attachment, "application/octet-stream");
     final var client = clientWithPooledResponse(pooledBody(headers, allocated, true), 4096);
 
-    assertThatThrownBy(() -> getFirstStatement(client, result).block(TIMEOUT))
-        .isInstanceOf(DecodingException.class)
-        .hasMessageContaining("SHA-256 digest does not match");
+    assertDecodingFailure(getFirstStatement(client, result), "SHA-256 digest does not match");
     assertReleased(allocated);
   }
 
@@ -268,9 +266,7 @@ class XapiClientMultipartDecodingTests {
       final var client = new XapiClient(WebClient.builder().baseUrl(server.url("/").toString()));
       enqueueMultipart(server, attachmentBody(json, attachment, "application/octet-stream", bytes));
 
-      assertThatThrownBy(() -> getFirstStatement(client, result).block(TIMEOUT))
-          .isInstanceOf(DecodingException.class)
-          .hasMessageContaining("Attachment length mismatch");
+      assertDecodingFailure(getFirstStatement(client, result), "Attachment length mismatch");
     }
   }
 
@@ -297,9 +293,17 @@ class XapiClientMultipartDecodingTests {
     final var body = pooledAttachmentBody(attachment, allocated, false);
     final var client = clientWithPooledResponse(body, 4096);
 
-    assertThatThrownBy(() -> getFirstStatement(client, false).block(TIMEOUT))
-        .isInstanceOf(DecodingException.class)
-        .hasMessageContaining("Invalid multipart response");
+    assertDecodingFailure(getFirstStatement(client, false), "Invalid multipart response");
+    assertReleased(allocated);
+  }
+
+  @Test
+  void rejectsMalformedMultipartAndReleasesBuffers() {
+    final var allocated = new ArrayList<ByteBuf>();
+    final var body = pooledBody("--boundary!\r\n", allocated, false);
+    final var client = clientWithPooledResponse(body, 4096);
+
+    assertDecodingFailure(getFirstStatement(client, false), "Invalid multipart response");
     assertReleased(allocated);
   }
 
@@ -407,6 +411,12 @@ class XapiClientMultipartDecodingTests {
         .isInstanceOf(DecodingException.class)
         .hasMessageContaining(message)
         .hasCauseInstanceOf(DataBufferLimitException.class);
+  }
+
+  private static void assertDecodingFailure(Mono<Statement> statement, String message) {
+    assertThatThrownBy(() -> statement.block(TIMEOUT))
+        .isInstanceOf(DecodingException.class)
+        .hasMessageContaining(message);
   }
 
   private static Mono<Statement> getFirstStatement(XapiClient client, boolean result) {

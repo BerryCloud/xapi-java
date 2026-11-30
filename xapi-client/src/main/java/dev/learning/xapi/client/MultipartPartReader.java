@@ -47,7 +47,9 @@ final class MultipartPartReader implements MultiPart.Parser.Listener {
     final var reader = new MultipartPartReader(boundary);
     return message
         .getBody()
-        .concatMapIterable(reader::readBuffer, 1)
+        // Release the input in the mapping stage. The flattening stage only receives heap chunks.
+        .map(reader::readBuffer)
+        .concatMap(Flux::fromIterable)
         .doOnDiscard(DataBuffer.class, DataBuffers::release)
         .doOnComplete(reader::finish);
   }
@@ -92,12 +94,13 @@ final class MultipartPartReader implements MultiPart.Parser.Listener {
     final var bytes = new byte[chunk.remaining()];
     // Jetty borrows the input buffer. Copy the slice before releasing that buffer.
     chunk.getByteBuffer().duplicate().get(bytes);
-    chunks.add(new PartChunk(headers, bytes, false));
+    chunks.add(new PartChunk(headers, DefaultDataBufferFactory.sharedInstance.wrap(bytes), false));
   }
 
   @Override
   public void onPartEnd() {
-    chunks.add(new PartChunk(headers, new byte[0], true));
+    final var empty = DefaultDataBufferFactory.sharedInstance.wrap(new byte[0]);
+    chunks.add(new PartChunk(headers, empty, true));
   }
 
   @Override
@@ -105,9 +108,5 @@ final class MultipartPartReader implements MultiPart.Parser.Listener {
     this.failure = failure;
   }
 
-  record PartChunk(HttpHeaders headers, byte[] bytes, boolean last) {
-    DataBuffer content() {
-      return DefaultDataBufferFactory.sharedInstance.wrap(bytes);
-    }
-  }
+  record PartChunk(HttpHeaders headers, DataBuffer content, boolean last) {}
 }
