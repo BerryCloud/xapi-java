@@ -337,6 +337,24 @@ class XapiClientMultipartDecodingTests {
     assertReleased(allocated);
   }
 
+  @Test
+  void attachmentLimitStopsParsingWithinALargeInputBuffer() {
+    final var payload = "a".repeat(64 * 1024);
+    final var attachment = Attachment.builder().content(payload).build();
+    final var malformedResponse =
+        JSON_PART
+            + attachmentJson(false, attachment)
+            + attachmentHeader(attachment, "application/octet-stream")
+            + payload
+            + "\r\n--boundary!\r\n";
+    final var allocated = new ArrayList<ByteBuf>();
+    final var body = pooledBody(malformedResponse, allocated, false).take(1);
+    final var client = clientWithPooledResponse(body, 1024);
+
+    assertLimitFailure(client, false, "Attachment exceeded the limit of 1024");
+    assertReleased(allocated);
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void cancellingAnUnfinishedPartReleasesBuffers(boolean jsonPart) {

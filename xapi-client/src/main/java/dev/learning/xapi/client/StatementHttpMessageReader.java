@@ -302,7 +302,7 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
   private List<Attachment> hydrateAttachments(
       List<Attachment> attachments, Map<String, byte[]> contents) {
     if (attachments == null) {
-      return null;
+      return attachments;
     }
 
     List<Attachment> hydrated = null;

@@ -4,6 +4,7 @@
 
 package dev.learning.xapi.client;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.jetty.http.MultiPart;
@@ -18,6 +19,8 @@ import reactor.core.publisher.Flux;
 
 /** Reads multipart parts without Spring's form-field text conversion. */
 final class MultipartPartReader implements MultiPart.Parser.Listener {
+
+  private static final int MAX_PARSE_CHUNK_BYTES = 8 * 1024;
 
   private final MultiPart.Parser parser;
   private List<PartChunk> chunks = new ArrayList<>();
@@ -47,25 +50,33 @@ final class MultipartPartReader implements MultiPart.Parser.Listener {
     final var reader = new MultipartPartReader(boundary);
     return message
         .getBody()
-        // Release the input in the mapping stage. The flattening stage only receives heap chunks.
-        .map(reader::readBuffer)
-        .concatMap(Flux::fromIterable)
+        .concatMap(reader::readBuffer)
         .doOnDiscard(DataBuffer.class, DataBuffers::release)
         .doOnComplete(reader::finish);
   }
 
-  private List<PartChunk> readBuffer(DataBuffer buffer) {
-    try (var byteBuffers = buffer.readableByteBuffers()) {
-      while (byteBuffers.hasNext()) {
-        parser.parse(Content.Chunk.from(byteBuffers.next(), false));
-        checkFailure();
-      }
-      final var ready = chunks;
-      chunks = new ArrayList<>();
-      return ready;
-    } finally {
-      DataBuffers.release(buffer);
-    }
+  private Flux<PartChunk> readBuffer(DataBuffer buffer) {
+    return Flux.<List<PartChunk>, BufferSlices>generate(
+            () -> BufferSlices.open(buffer),
+            (slices, sink) -> {
+              final var slice = slices.next();
+              if (slice == null) {
+                sink.complete();
+              } else {
+                sink.next(parseSlice(slice));
+              }
+              return slices;
+            },
+            BufferSlices::close)
+        .concatMap(Flux::fromIterable);
+  }
+
+  private List<PartChunk> parseSlice(ByteBuffer slice) {
+    parser.parse(Content.Chunk.from(slice, false));
+    checkFailure();
+    final var ready = chunks;
+    chunks = new ArrayList<>();
+    return ready;
   }
 
   private void finish() {
@@ -109,4 +120,46 @@ final class MultipartPartReader implements MultiPart.Parser.Listener {
   }
 
   record PartChunk(HttpHeaders headers, DataBuffer content, boolean last) {}
+
+  private static final class BufferSlices {
+    private final DataBuffer input;
+    private final DataBuffer.ByteBufferIterator buffers;
+    private ByteBuffer current;
+
+    private BufferSlices(DataBuffer input, DataBuffer.ByteBufferIterator buffers) {
+      this.input = input;
+      this.buffers = buffers;
+    }
+
+    private static BufferSlices open(DataBuffer input) {
+      try {
+        return new BufferSlices(input, input.readableByteBuffers());
+      } catch (RuntimeException | Error cause) {
+        DataBuffers.release(input);
+        throw cause;
+      }
+    }
+
+    private ByteBuffer next() {
+      while ((current == null || !current.hasRemaining()) && buffers.hasNext()) {
+        current = buffers.next();
+      }
+      if (current == null || !current.hasRemaining()) {
+        return null;
+      }
+      // Give downstream limits a chance to cancel before more of this input buffer is copied.
+      final int length = Math.min(current.remaining(), MAX_PARSE_CHUNK_BYTES);
+      final var slice = current.slice(current.position(), length);
+      current.position(current.position() + length);
+      return slice;
+    }
+
+    private void close() {
+      try {
+        buffers.close();
+      } finally {
+        DataBuffers.release(input);
+      }
+    }
+  }
 }
