@@ -46,11 +46,11 @@ class StrictLocaleDeserializerTest {
   @ParameterizedTest
   @ValueSource(strings = {"en-01", "en-419-", "en-840", "en-ZZ", "zz-419"})
   void rejectsInvalidLocaleValuesAndKeys(String tag) {
+    var contextJson = "{\"language\":\"%s\"}".formatted(tag);
+    var languageMapJson = "{\"%s\":\"Example\"}".formatted(tag);
+
+    assertThrows(InvalidFormatException.class, () -> mapper.readValue(contextJson, Context.class));
     assertThrows(
-        InvalidFormatException.class,
-        () -> mapper.readValue("{\"language\":\"%s\"}".formatted(tag), Context.class));
-    assertThrows(
-        InvalidFormatException.class,
-        () -> mapper.readValue("{\"%s\":\"Example\"}".formatted(tag), LanguageMap.class));
+        InvalidFormatException.class, () -> mapper.readValue(languageMapJson, LanguageMap.class));
   }
 }
