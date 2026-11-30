@@ -4,6 +4,7 @@
 
 package dev.learning.xapi.samples.xapiserver;
 
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
@@ -74,6 +76,16 @@ class ResponseHeadersIntegrationTest {
         UUID.fromString(
             mapper.readTree(postResult.getResponse().getContentAsString()).get(0).asText());
     assertRetrievableThroughBoundary(postId);
+
+    mvc.perform(
+            get("/xapi/statements")
+                .param("agent", "{\"mbox\":\"mailto:headers@example.com\"}")
+                .param("verb", "http://adlnet.gov/expapi/verbs/completed")
+                .param("activity", "https://example.com/header-test"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath(
+                "$.statements[*].id", containsInAnyOrder(putId.toString(), postId.toString())));
   }
 
   @Test

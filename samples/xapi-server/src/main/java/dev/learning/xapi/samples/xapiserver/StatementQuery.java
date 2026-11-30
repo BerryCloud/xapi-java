@@ -5,7 +5,6 @@
 package dev.learning.xapi.samples.xapiserver;
 
 import dev.learning.xapi.model.Actor;
-import dev.learning.xapi.model.Statement;
 import java.math.BigInteger;
 import java.net.URI;
 import java.time.Instant;
@@ -25,10 +24,6 @@ record StatementQuery(
 
   /** Identifies the last statement returned in either sort direction. */
   record Cursor(Instant stored, UUID id) {
-
-    Cursor(Statement statement) {
-      this(statement.getStored(), statement.getId());
-    }
 
     /** Parses the URL parameter through Spring's String-to-object conversion. */
     public static Cursor from(String value) {

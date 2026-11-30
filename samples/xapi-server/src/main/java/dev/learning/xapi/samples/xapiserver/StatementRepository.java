@@ -4,8 +4,10 @@
 
 package dev.learning.xapi.samples.xapiserver;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
 
@@ -17,9 +19,9 @@ import org.springframework.data.repository.CrudRepository;
 public interface StatementRepository extends CrudRepository<StatementEntity, UUID> {
 
   /**
-   * Queries the stored JSON directly so existing documents can participate in filtered retrieval.
+   * Finds a page of statements by their stored query fields.
    *
-   * @param agent the serialized agent or identified group filter
+   * @param agent the agent or identified group identity
    * @param verb the verb IRI
    * @param activity the object activity IRI
    * @param registration the context registration UUID
@@ -28,54 +30,31 @@ public interface StatementRepository extends CrudRepository<StatementEntity, UUI
    * @param ascending whether the oldest statements come first
    * @param cursorStored the last stored timestamp, or null on the first page
    * @param cursorId the last statement ID, or null on the first page
-   * @param fetchSize the maximum number of rows to fetch, including one lookahead row
+   * @param page the page size and matching sort order
    * @return the matching rows in retrieval order
    */
   @Query(
-      nativeQuery = true,
-      value =
-          """
-          WITH documents AS (
-            SELECT id, statement, statement FORMAT JSON AS document FROM statement_entity
-          ), statements AS (
-            SELECT id, statement, document,
-                   CAST(TRIM(BOTH '"' FROM (document)."stored") AS TIMESTAMP(9) WITH TIME ZONE)
-                     AS stored,
-                   (document)."object" AS object
-            FROM documents
-          )
-          SELECT id, statement
-          FROM statements
-          WHERE (:since IS NULL OR stored > CAST(:since AS TIMESTAMP(9) WITH TIME ZONE))
-            AND (:until IS NULL OR stored <= CAST(:until AS TIMESTAMP(9) WITH TIME ZONE))
-            AND (:verb IS NULL OR ((document)."verb")."id" = CAST(:verb AS JSON))
-            AND (:activity IS NULL OR (
-                COALESCE((object)."objectType", JSON '"Activity"') = JSON '"Activity"'
-                AND (object)."id" = CAST(:activity AS JSON)
-            ))
-            AND (:registration IS NULL
-                 OR ((document)."context")."registration" = CAST(:registration AS JSON))
-            AND (:agent IS NULL OR XAPI_AGENT_MATCH(CAST(document AS VARCHAR), :agent))
-            AND (:cursorStored IS NULL
-                 OR (:ascending AND (stored, id) >
-                    (CAST(:cursorStored AS TIMESTAMP(9) WITH TIME ZONE), :cursorId))
-                 OR (NOT :ascending AND (stored, id) <
-                    (CAST(:cursorStored AS TIMESTAMP(9) WITH TIME ZONE), :cursorId)))
-          ORDER BY CASE WHEN :ascending THEN stored END ASC,
-                   CASE WHEN :ascending THEN id END ASC,
-                   CASE WHEN NOT :ascending THEN stored END DESC,
-                   CASE WHEN NOT :ascending THEN id END DESC
-          FETCH FIRST :fetchSize ROWS ONLY
-          """)
+      """
+      select s from StatementEntity s
+      where (:since is null or s.stored > :since)
+        and (:until is null or s.stored <= :until)
+        and (:verb is null or s.verb = :verb)
+        and (:activity is null or s.activity = :activity)
+        and (:registration is null or s.registration = :registration)
+        and (:agent is null or :agent member of s.agentIdentities)
+        and (:cursorStored is null
+             or (:ascending = true and (s.stored, s.id) > (:cursorStored, :cursorId))
+             or (:ascending = false and (s.stored, s.id) < (:cursorStored, :cursorId)))
+      """)
   List<StatementEntity> findMatchingPage(
       String agent,
       String verb,
       String activity,
-      String registration,
-      String since,
-      String until,
+      UUID registration,
+      Instant since,
+      Instant until,
       boolean ascending,
-      String cursorStored,
+      Instant cursorStored,
       UUID cursorId,
-      int fetchSize);
+      Pageable page);
 }

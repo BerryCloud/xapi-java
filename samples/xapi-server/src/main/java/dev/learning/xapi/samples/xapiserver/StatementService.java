@@ -18,6 +18,8 @@ import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort.Direction;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -85,23 +87,25 @@ public class StatementService {
             ? MAX_PAGE_SIZE
             : query.limit().min(BigInteger.valueOf(MAX_PAGE_SIZE)).intValueExact();
     final var cursor = query.cursor();
+    final var direction = query.ascending() ? Direction.ASC : Direction.DESC;
     final var rows =
         repository.findMatchingPage(
-            query.agent() == null ? null : mapper.writeValueAsString(query.agent()),
+            query.agent() == null ? null : StatementAgentIdentity.key(query.agent()),
             Objects.toString(query.verb(), null),
             Objects.toString(query.activity(), null),
-            Objects.toString(query.registration(), null),
-            Objects.toString(query.since(), null),
-            Objects.toString(query.until(), null),
+            query.registration(),
+            query.since(),
+            query.until(),
             query.ascending(),
-            cursor == null ? null : cursor.stored().toString(),
+            cursor == null ? null : cursor.stored(),
             cursor == null ? null : cursor.id(),
-            pageSize + 1);
+            PageRequest.of(0, pageSize + 1, direction, "stored", "id"));
+    URI more = URI.create("");
+    if (rows.size() > pageSize) {
+      final var last = rows.get(pageSize - 1);
+      more = moreLink.apply(new StatementQuery.Cursor(last.getStored(), last.getId()));
+    }
     final var statements = rows.stream().limit(pageSize).map(this::convertToStatement).toList();
-    final var more =
-        rows.size() > pageSize
-            ? moreLink.apply(new StatementQuery.Cursor(statements.getLast()))
-            : URI.create("");
     return StatementResult.builder().statements(statements).more(more).build();
   }
 
@@ -118,11 +122,7 @@ public class StatementService {
     // add custom logic here...
 
     consistency.write(
-        stored ->
-            repository.save(
-                new StatementEntity(
-                    statementId,
-                    mapper.valueToTree(statement.withId(statementId).withStored(stored)))));
+        stored -> repository.save(toEntity(statement.withId(statementId).withStored(stored))));
   }
 
   /**
@@ -143,13 +143,14 @@ public class StatementService {
             processedStatements.add(statement.withId(id).withStored(stored));
           }
 
-          repository.saveAll(
-              processedStatements.stream()
-                  .map(s -> new StatementEntity(s.getId(), mapper.valueToTree(s)))
-                  .toList());
+          repository.saveAll(processedStatements.stream().map(this::toEntity).toList());
 
           return processedStatements.stream().map(s -> s.getId()).toList();
         });
+  }
+
+  private StatementEntity toEntity(Statement statement) {
+    return new StatementEntity(statement, mapper.valueToTree(statement));
   }
 
   private Statement convertToStatement(StatementEntity statementEntity) {

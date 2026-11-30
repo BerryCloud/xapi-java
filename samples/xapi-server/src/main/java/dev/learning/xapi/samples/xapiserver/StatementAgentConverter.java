@@ -5,7 +5,6 @@
 package dev.learning.xapi.samples.xapiserver;
 
 import dev.learning.xapi.model.Actor;
-import dev.learning.xapi.model.Group;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.stereotype.Component;
@@ -24,7 +23,7 @@ class StatementAgentConverter implements Converter<String, Actor> {
   @Override
   public Actor convert(String source) {
     final var actor = mapper.readValue(source, Actor.class);
-    if (actor == null || actor instanceof Group group && group.isAnonymous()) {
+    if (actor == null || StatementAgentIdentity.key(actor) == null) {
       throw new IllegalArgumentException("agent must be an Agent or Identified Group");
     }
     return actor;

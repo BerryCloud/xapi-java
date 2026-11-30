@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.learning.xapi.model.Account;
 import dev.learning.xapi.model.Activity;
 import dev.learning.xapi.model.Agent;
 import dev.learning.xapi.model.Agent.AgentObjectType;
@@ -171,10 +172,16 @@ class StatementRetrievalIntegrationTest {
   @Test
   void agentMatchingIncludesTheObjectAndGroupMembers() throws Exception {
     final var objectAgent = Agent.builder().objectType(AgentObjectType.AGENT).mbox(MBOX).build();
+    final var account =
+        Account.builder()
+            .homePage(URI.create("https://example.com/accounts"))
+            .name("team+learner")
+            .build();
     final var group =
         Group.builder()
             .mbox("mailto:team@example.com")
             .addMember(member -> member.mbox(MBOX))
+            .addMember(member -> member.account(account))
             .build();
     store(
         statement(41)
@@ -190,9 +197,16 @@ class StatementRetrievalIntegrationTest {
                 .queryParam("agent", "{agent}")
                 .encode()
                 .build("{\"objectType\":\"Group\",\"mbox\":\"mailto:team@example.com\"}"));
+    final var accountMember =
+        get(
+            query()
+                .queryParam("agent", "{agent}")
+                .encode()
+                .build(mapper.writeValueAsString(Agent.builder().account(account).build())));
 
     assertThat(ids(member), contains(statementId(42), statementId(41)));
     assertThat(ids(identifiedGroup), contains(statementId(42)));
+    assertThat(ids(accountMember), contains(statementId(42)));
   }
 
   private URI endpoint() {
