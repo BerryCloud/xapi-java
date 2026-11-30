@@ -6,6 +6,7 @@ package dev.learning.xapi.jackson;
 
 import java.util.Locale;
 import java.util.MissingResourceException;
+import java.util.Set;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DatabindException;
@@ -22,6 +23,14 @@ import tools.jackson.databind.deser.std.StdDeserializer;
 public class StrictLocaleDeserializer extends StdDeserializer<Locale> {
 
   private static final long serialVersionUID = 7182941951585541965L;
+
+  // Numeric region subtags in the IANA Language Subtag Registry (RFC 5646, section 2.2.4).
+  // https://www.iana.org/assignments/language-subtag-registry/language-subtag-registry
+  private static final Set<String> NUMERIC_REGIONS =
+      Set.of(
+          "001", "002", "003", "005", "009", "011", "013", "014", "015", "017", "018", "019", "021",
+          "029", "030", "034", "035", "039", "053", "054", "057", "061", "142", "143", "145", "150",
+          "151", "154", "155", "202", "419");
 
   /** Default constructor. */
   public StrictLocaleDeserializer() {
@@ -48,9 +57,11 @@ public class StrictLocaleDeserializer extends StdDeserializer<Locale> {
     var locale = Locale.forLanguageTag(localeString);
 
     try {
-      // test validity of language and country codes (throws exception)
       locale.getISO3Language();
-      locale.getISO3Country();
+      // Registered numeric regions have no ISO alpha-3 country code.
+      if (!NUMERIC_REGIONS.contains(locale.getCountry())) {
+        locale.getISO3Country();
+      }
     } catch (final MissingResourceException _) {
       locale = null;
     }

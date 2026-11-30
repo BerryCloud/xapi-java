@@ -202,6 +202,12 @@ class Jackson3AutoConfigurationTest {
                   mapper.readValue(
                       "{\"timestamp\":\"2015-11-18T12:17:00-00:00\"}", Statement.class));
               assertNotNull(mapper.readValue("{\"zz\":\"name\"}", LanguageMap.class));
+              assertEquals(
+                  Locale.forLanguageTag("zz"),
+                  mapper
+                      .readValue("{\"context\":{\"language\":\"zz\"}}", Statement.class)
+                      .getContext()
+                      .getLanguage());
               assertFalse(
                   mapper.registeredModules().stream()
                       .anyMatch(XapiStrictObjectTypeModule.class::isInstance));
