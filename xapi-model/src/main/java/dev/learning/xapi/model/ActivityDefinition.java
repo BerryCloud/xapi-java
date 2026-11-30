@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.JsonMerge;
 import dev.learning.xapi.model.validation.constraints.HasScheme;
+import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
@@ -63,19 +64,19 @@ public class ActivityDefinition {
   private List<String> correctResponsesPattern;
 
   /** A list of the options available in the interaction for selection or ordering. */
-  private List<InteractionComponent> choices;
+  private List<@Valid InteractionComponent> choices;
 
   /** A list of the options on the likert scale. */
-  private List<InteractionComponent> scale;
+  private List<@Valid InteractionComponent> scale;
 
   /** Lists of sources to be matched. */
-  private List<InteractionComponent> source;
+  private List<@Valid InteractionComponent> source;
 
   /** Lists of targets to be matched. */
-  private List<InteractionComponent> target;
+  private List<@Valid InteractionComponent> target;
 
   /** A list of the elements making up the performance interaction. */
-  private List<InteractionComponent> steps;
+  private List<@Valid InteractionComponent> steps;
 
   /** A map of other properties as needed. */
   @JsonMerge private Map<@HasScheme URI, Object> extensions;
