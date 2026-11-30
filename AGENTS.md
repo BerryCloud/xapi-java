@@ -6,6 +6,7 @@
 - `xapi-client/` owns reactive Learning Record Store (LRS) communication through Spring WebClient. Use the existing request builders and MockWebServer tests when changing HTTP behavior.
 - `xapi-model-spring-boot-starter/` owns model validation auto-configuration under `xapi.model.*`. `samples/` contains usage examples and the example LRS in `samples/xapi-server/`.
 - Follow Google Java Style and the conventions in the affected module. Document new and changed public APIs in Javadoc and update the [README](README.md) or relevant sample when usage changes. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor guidance.
+- Review SonarCloud annotations on the latest PR commit and address actionable code-style findings even when the quality gate passes. Prepare test inputs before `assertThrows` so its lambda calls only the operation expected to throw.
 
 ## Build and validation
 
