@@ -4,6 +4,7 @@
 
 package dev.learning.xapi.samples.xapiserver;
 
+import dev.learning.xapi.model.Actor;
 import java.math.BigInteger;
 import java.net.URI;
 import java.time.Instant;
@@ -11,7 +12,7 @@ import java.util.UUID;
 
 /** Filters and continuation position for a statement list request. */
 record StatementQuery(
-    String agentIdentity,
+    Actor agent,
     URI verb,
     URI activity,
     UUID registration,
@@ -21,19 +22,23 @@ record StatementQuery(
     boolean ascending,
     Cursor cursor) {
 
-  StatementQuery after(Instant stored, UUID id) {
-    return new StatementQuery(
-        agentIdentity,
-        verb,
-        activity,
-        registration,
-        since,
-        until,
-        limit,
-        ascending,
-        new Cursor(stored, id));
-  }
-
   /** Identifies the last statement returned in either sort direction. */
-  record Cursor(Instant stored, UUID id) {}
+  record Cursor(Instant stored, UUID id) {
+
+    /** Parses the URL parameter through Spring's String-to-object conversion. */
+    public static Cursor from(String value) {
+      final int separator = value.indexOf(',');
+      if (separator < 0) {
+        throw new IllegalArgumentException("Invalid statement cursor");
+      }
+      return new Cursor(
+          Instant.parse(value.substring(0, separator)),
+          UUID.fromString(value.substring(separator + 1)));
+    }
+
+    @Override
+    public String toString() {
+      return stored + "," + id;
+    }
+  }
 }

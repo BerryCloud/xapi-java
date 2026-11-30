@@ -58,10 +58,16 @@ exclusive and `until` inclusive.
 Lists are newest first by default. Set `ascending=true` for oldest first.
 Statement IDs break ties in the same sort direction. The server returns up to 10
 statements per page when `limit` is omitted, zero, or greater than 10. To continue,
-follow the relative `more` link as returned. Its opaque cursor identifies the
-original query and page position, which the running sample keeps for 24 hours.
-An empty `more` string marks the final page, and queries with no matches return
-an empty `statements` array.
+follow the relative `more` link as returned. It includes the original query
+parameters and a cursor with the last returned statement's `stored` timestamp
+and ID. An empty `more` string marks the final page, and queries with no matches
+return an empty `statements` array.
+
+Large filters can make a `more` link exceed the HTTP server's request size
+limit, even if the original query succeeds through alternate POST syntax. This
+can happen when an `agent` filter includes a Group with many members. For an
+Identified Group filter, send the Group's `objectType` and identifier to keep the
+link short.
 
 Voiding, StatementRef matching, related-agent and related-activity matching,
 and response formatting remain follow-up work. Valid `voidedStatementId`
