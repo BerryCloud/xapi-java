@@ -28,5 +28,6 @@ git diff --check
 - Apply `bug` for bug fixes, `documentation` for documentation changes, and `enhancement` for new features or improvements. Apply multiple labels when relevant.
 - Use plain, imperative PR titles suitable for squash commit subjects. Use plain, descriptive commit messages. Keep both unprefixed.
 - Use the [PR template](.github/pull_request_template.md). Write the **Summary** as the body of the squash commit. Explain why the change was made and what changed. Include `Resolves #<number>` when the PR closes an issue. Keep the summary current and omit labels and automated check results already shown by GitHub.
+- Before creating or updating a PR, remove all HTML comments from the description, including template guidance.
 - When opening or updating a PR, keep a separate comment headed `## Manual testing instructions` with concise steps and expected results for behavior GitHub Actions does not cover. Name the sample, LRS, or configuration needed when applicable. If there are no manual steps, write `No manual testing is necessary.`
 - Before posting revised manual testing instructions, minimize all previous comments with that heading using GitHub’s `OUTDATED` reason. Preserve the previous comments so reviewers can expand them if needed.

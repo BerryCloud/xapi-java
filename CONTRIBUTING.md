@@ -310,7 +310,7 @@ public Mono<ResponseEntity<Statement>> getStatement(GetStatementRequest request)
 
 4. **Create a pull request** on GitHub from your fork to the `main` branch of `BerryCloud/xapi-java`
 
-5. **Fill out the pull request template** with the motivation and significant changes. If the pull request closes an issue, use `Resolves #<number>` so GitHub closes it on merge.
+5. **Fill out the [pull request template](.github/pull_request_template.md)**. Write the **Summary** as the body of a squash commit message, explaining the motivation and significant changes. If the pull request closes an issue, use `Resolves #<number>` so GitHub closes it on merge. Remove all HTML comments from the description before creating or updating the pull request.
 
 ### Pull Request Checklist
 
