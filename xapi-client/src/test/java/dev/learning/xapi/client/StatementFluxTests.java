@@ -149,10 +149,10 @@ class StatementFluxTests {
   void signalsAnErrorForAnEmptyPaginationCycle() {
     final var requests = new ArrayList<String>();
     final var client = client(requests, page(MORE), page(MORE));
+    final var statements = client.getStatementFlux();
 
     final var error =
-        assertThrows(
-            IllegalStateException.class, () -> client.getStatementFlux().blockLast(TIMEOUT));
+        assertThrows(IllegalStateException.class, () -> statements.blockLast(TIMEOUT));
 
     assertThat(error.getMessage(), is("Statement pagination cycle without returning statements"));
     assertThat(requests, contains("/statements", MORE));
@@ -175,9 +175,9 @@ class StatementFluxTests {
   void signalsAnErrorWhenAResponseBodyIsMissing() {
     final var requests = new ArrayList<String>();
     final var client = client(requests, page(MORE, FIRST), "");
+    final var statements = client.getStatementFlux();
 
-    assertThrows(
-        MissingResponseBodyException.class, () -> client.getStatementFlux().blockLast(TIMEOUT));
+    assertThrows(MissingResponseBodyException.class, () -> statements.blockLast(TIMEOUT));
     assertThat(requests, contains("/statements", MORE));
   }
 
