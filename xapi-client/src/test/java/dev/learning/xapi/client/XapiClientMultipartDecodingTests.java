@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.learning.xapi.model.Attachment;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementResult;
+import dev.learning.xapi.model.SubStatement;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.PooledByteBufAllocator;
 import java.net.URI;
@@ -43,7 +44,7 @@ class XapiClientMultipartDecodingTests {
 
   private static final UUID ID = UUID.fromString("183aabbe-ef9e-49c9-82a3-16ce5135b25b");
   private static final Duration TIMEOUT = Duration.ofSeconds(5);
-  private static final String MULTIPART = "multipart/mixed; boundary=boundary";
+  private static final String MULTIPART = "multipart/mixed; boundary=\"boundary\"";
   private static final String JSON_PART = "--boundary\r\nContent-Type: application/json\r\n\r\n";
   private static final String END = "\r\n--boundary--\r\n";
 
@@ -163,6 +164,143 @@ class XapiClientMultipartDecodingTests {
       assertLimitFailure(
           overTotalLimit, true, "attachments exceeded the total limit of " + (total - 1));
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void hydratesNestedAttachmentsAndKeepsUrlOnlyReferences(boolean result) throws Exception {
+    final byte[] bytes = {0, (byte) 0xff, 3};
+    final var attachment = Attachment.builder().content(bytes).length(bytes.length).build();
+    final var fileUrl = URI.create("https://example.com/attachment");
+    final var remote =
+        Attachment.builder().content("available separately").length(20).fileUrl(fileUrl).build();
+    final var json = nestedAttachmentJson(result, "", attachment, remote);
+
+    try (var server = new MockWebServer()) {
+      final var client = new XapiClient(WebClient.builder().baseUrl(server.url("/").toString()));
+      enqueueMultipart(server, attachmentBody(json, attachment, "application/octet-stream", bytes));
+
+      final var statement = getFirstStatement(client, result).block(TIMEOUT);
+      final var nested = (SubStatement) statement.getObject();
+      assertThat(nested.getTimestamp()).hasToString("2023-03-29T12:42:27Z");
+      assertThat(nested.getAttachments()).hasSize(2);
+      assertThat(nested.getAttachments().getFirst().getContent()).containsExactly(bytes);
+      assertThat(nested.getAttachments().getLast().getFileUrl()).isEqualTo(fileUrl);
+      assertThat(nested.getAttachments().getLast().hasContent()).isFalse();
+      assertThatThrownBy(() -> nested.getAttachments().clear())
+          .isInstanceOf(UnsupportedOperationException.class);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void sharesVerifiedPartAndCountsBothCopiesInTheResponseLimit(boolean result) throws Exception {
+    final var bytes = "shared attachment".repeat(256).getBytes(StandardCharsets.UTF_8);
+    final var attachment = Attachment.builder().content(bytes).length(bytes.length).build();
+    final var json = nestedAttachmentJson(result, attachmentEntry(attachment), attachment);
+    final var body = attachmentBody(json, attachment, "application/octet-stream", bytes);
+    final var total = 2 * bytes.length;
+
+    try (var server = new MockWebServer()) {
+      final var builder = WebClient.builder().baseUrl(server.url("/").toString());
+      final var withinLimits = new XapiClient(builder, bytes.length, total);
+      enqueueMultipart(server, body.clone());
+
+      final var statement = getFirstStatement(withinLimits, result).block(TIMEOUT);
+      final var topLevel = statement.getAttachments().getFirst();
+      final var nested = ((SubStatement) statement.getObject()).getAttachments().getFirst();
+      assertThat(topLevel.getContent()).containsExactly(bytes);
+      final var copy = topLevel.getContent();
+      copy[0] = 0;
+      assertThat(topLevel.getContent()).containsExactly(bytes);
+      assertThat(nested.getContent()).containsExactly(bytes);
+
+      enqueueMultipart(server, body);
+      final var overTotalLimit = new XapiClient(builder, bytes.length, total - 1);
+      assertLimitFailure(
+          overTotalLimit, result, "attachments exceeded the total limit of " + (total - 1));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void rejectsDigestMismatchAndReleasesBuffers(boolean result) {
+    final var attachment = Attachment.builder().content("b".repeat(4096)).length(4096).build();
+    final var allocated = new ArrayList<ByteBuf>();
+    final var headers =
+        JSON_PART
+            + attachmentJson(result, attachment)
+            + attachmentHeader(attachment, "application/octet-stream");
+    final var client = clientWithPooledResponse(pooledBody(headers, allocated, true), 4096);
+
+    assertThatThrownBy(() -> getFirstStatement(client, result).block(TIMEOUT))
+        .isInstanceOf(DecodingException.class)
+        .hasMessageContaining("SHA-256 digest does not match");
+    assertReleased(allocated);
+  }
+
+  @Test
+  void hashesTextPartsUsingReceivedOctets() throws Exception {
+    // The UTF-16 decoder consumes this explicit little-endian BOM.
+    final byte[] bytes = {(byte) 0xff, (byte) 0xfe, 'A', 0};
+    final var attachment = Attachment.builder().content(bytes).length(bytes.length).build();
+    final var json = attachmentJson(false, attachment);
+
+    try (var server = new MockWebServer()) {
+      final var client = new XapiClient(WebClient.builder().baseUrl(server.url("/").toString()));
+      enqueueMultipart(
+          server, attachmentBody(json, attachment, "text/plain; charset=UTF-16", bytes));
+
+      final var statement = getFirstStatement(client, false).block(TIMEOUT);
+      assertThat(statement.getAttachments().getFirst().getContent()).containsExactly(bytes);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void validatesLengthOfEveryMatchingReference(boolean result) throws Exception {
+    final var bytes = "attachment".getBytes(StandardCharsets.UTF_8);
+    final var attachment = Attachment.builder().content(bytes).length(bytes.length).build();
+    final var wrongLength = Attachment.builder().content(bytes).length(bytes.length - 1).build();
+    final var json = nestedAttachmentJson(result, attachmentEntry(attachment), wrongLength);
+
+    try (var server = new MockWebServer()) {
+      final var client = new XapiClient(WebClient.builder().baseUrl(server.url("/").toString()));
+      enqueueMultipart(server, attachmentBody(json, attachment, "application/octet-stream", bytes));
+
+      assertThatThrownBy(() -> getFirstStatement(client, result).block(TIMEOUT))
+          .isInstanceOf(DecodingException.class)
+          .hasMessageContaining("Attachment length mismatch");
+    }
+  }
+
+  @Test
+  void hydratesAnEmptyPartAtTheZeroByteLimit() throws Exception {
+    final var bytes = new byte[0];
+    final var attachment = Attachment.builder().content(bytes).length(0).build();
+    final var json = attachmentJson(false, attachment);
+
+    try (var server = new MockWebServer()) {
+      final var client =
+          new XapiClient(WebClient.builder().baseUrl(server.url("/").toString()), 0, 0);
+      enqueueMultipart(server, attachmentBody(json, attachment, "application/octet-stream", bytes));
+
+      final var statement = getFirstStatement(client, false).block(TIMEOUT);
+      assertThat(statement.getAttachments().getFirst().getContent()).isEmpty();
+    }
+  }
+
+  @Test
+  void rejectsTruncatedMultipartAndReleasesBuffers() {
+    final var attachment = Attachment.builder().content("a".repeat(4096)).build();
+    final var allocated = new ArrayList<ByteBuf>();
+    final var body = pooledAttachmentBody(attachment, allocated, false);
+    final var client = clientWithPooledResponse(body, 4096);
+
+    assertThatThrownBy(() -> getFirstStatement(client, false).block(TIMEOUT))
+        .isInstanceOf(DecodingException.class)
+        .hasMessageContaining("Invalid multipart response");
+    assertReleased(allocated);
   }
 
   @Test
@@ -286,12 +424,40 @@ class XapiClientMultipartDecodingTests {
   }
 
   private static String attachmentJson(boolean result, Attachment... attachments) {
-    // Advertise a smaller length so the test exercises counting the actual body bytes.
+    return responseJson(result, "{\"attachments\":[" + attachmentEntries(attachments) + "]}");
+  }
+
+  private static String nestedAttachmentJson(
+      boolean result, String topLevelEntries, Attachment... nested) {
+    return responseJson(
+        result,
+        """
+        {"attachments":[%s],"object":{"objectType":"SubStatement",
+         "timestamp":"2023-03-29T12:42:27Z","attachments":[%s]}}
+        """
+            .formatted(topLevelEntries, attachmentEntries(nested)));
+  }
+
+  private static String attachmentEntries(Attachment... attachments) {
     final var entries =
-        Arrays.stream(attachments)
-            .map(a -> "{\"sha2\":\"" + a.getSha2() + "\",\"length\":1}")
-            .toList();
-    return responseJson(result, "{\"attachments\":[" + String.join(",", entries) + "]}");
+        Arrays.stream(attachments).map(XapiClientMultipartDecodingTests::attachmentEntry).toList();
+    return String.join(",", entries);
+  }
+
+  private static String attachmentEntry(Attachment attachment) {
+    return "{\"sha2\":\"%s\",\"length\":%s,\"fileUrl\":%s}"
+        .formatted(
+            attachment.getSha2(),
+            attachment.getLength(),
+            attachment.getFileUrl() == null ? "null" : "\"" + attachment.getFileUrl() + "\"");
+  }
+
+  private static Buffer attachmentBody(
+      String json, Attachment attachment, String contentType, byte[] bytes) {
+    return new Buffer()
+        .writeUtf8(JSON_PART + json + attachmentHeader(attachment, contentType))
+        .write(bytes)
+        .writeUtf8(END);
   }
 
   private static String attachmentHeader(Attachment attachment, String contentType) {
