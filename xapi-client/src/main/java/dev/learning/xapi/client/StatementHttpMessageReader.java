@@ -4,15 +4,21 @@
 
 package dev.learning.xapi.client;
 
+import dev.learning.xapi.client.MultipartPartReader.PartChunk;
+import dev.learning.xapi.model.Attachment;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementResult;
+import dev.learning.xapi.model.SubStatement;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.codec.DecodingException;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -25,9 +31,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ReactiveHttpInputMessage;
 import org.springframework.http.codec.HttpMessageReader;
 import org.springframework.http.codec.LoggingCodecSupport;
-import org.springframework.http.codec.multipart.FormPartEvent;
-import org.springframework.http.codec.multipart.PartEvent;
-import org.springframework.http.codec.multipart.PartEventHttpMessageReader;
 import org.springframework.lang.Nullable;
 import org.springframework.util.Assert;
 import org.springframework.web.reactive.function.client.ClientResponse;
@@ -46,9 +49,6 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
 
   static final List<MediaType> MIME_TYPES = List.of(MediaType.MULTIPART_MIXED);
 
-  private static final ResolvableType PART_EVENT_TYPE = ResolvableType.forClass(PartEvent.class);
-
-  private final PartEventHttpMessageReader partReader = new PartEventHttpMessageReader();
   private final List<HttpMessageReader<?>> jsonReaders;
   private final int maxAttachmentBytes;
   private final long maxTotalAttachmentBytes;
@@ -71,10 +71,6 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
     this.jsonReaders = List.copyOf(jsonReaders);
     this.maxAttachmentBytes = maxAttachmentBytes;
     this.maxTotalAttachmentBytes = maxTotalAttachmentBytes;
-    // Spring buffers text/plain parts without a filename as form fields.
-    this.partReader.setMaxInMemorySize((int) Math.min(maxAttachmentBytes, maxTotalAttachmentBytes));
-    // Preserve the default part limit of Spring's previous multipart reader.
-    this.partReader.setMaxParts(50);
   }
 
   /** {@inheritDoc} */
@@ -118,28 +114,9 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
     return Mono.defer(
         () -> {
           final var response = new MultipartResponse();
-          final var lastDeliveredEvent = new AtomicReference<PartEvent>();
-          // Read one part at a time. Part events carry buffers directly from the HTTP body.
-          return this.partReader
-              .read(PART_EVENT_TYPE, inputMessage, hints)
-              .onErrorMap(DataBufferLimitException.class, StatementHttpMessageReader::limitError)
-              .doOnDiscard(
-                  PartEvent.class,
-                  event -> {
-                    // The parser's concatMap can discard its last scalar event on cancellation
-                    // even after delivery. Only release events that did not transfer ownership.
-                    if (event != lastDeliveredEvent.get()) {
-                      releasePartEvent(event);
-                    }
-                  })
-              .map(
-                  event -> {
-                    lastDeliveredEvent.set(event);
-                    return new PartChunk(event);
-                  })
-              .windowUntil(chunk -> chunk.event().isLast(), false, 1)
+          return MultipartPartReader.read(inputMessage)
+              .windowUntil(PartChunk::last, false, 1)
               .concatMap(part -> readPart(elementType, response, part))
-              .doOnDiscard(PartChunk.class, PartChunk::release)
               .then(
                   Mono.defer(
                       () ->
@@ -155,16 +132,14 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
           if (!first.hasValue()) {
             return chunks.then();
           }
-          final var headers = first.get().event().headers();
-          final var content = chunks.map(chunk -> chunk.event().content());
+          final var headers = first.get().headers();
+          final var content = chunks.map(PartChunk::content);
           if (!response.readJsonPart) {
             response.readJsonPart = true;
-            return readJson(elementType, headers, content)
-                .doOnNext(body -> response.body = body)
-                .then();
+            return readJson(elementType, headers, content).doOnNext(response::setBody).then();
           }
           if (response.body == null) {
-            return chunks.doOnNext(PartChunk::release).then();
+            return chunks.then();
           }
           return readAttachment(response, headers, content);
         });
@@ -186,12 +161,14 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
 
   private Mono<Void> readAttachment(
       MultipartResponse response, HttpHeaders headers, Flux<DataBuffer> content) {
-    final var sha2 = headers.getFirst("X-Experience-API-Hash");
-    if (sha2 == null) {
+    final var hashHeader = headers.getFirst("X-Experience-API-Hash");
+    if (hashHeader == null) {
       return Mono.error(new DecodingException("Attachment part is missing X-Experience-API-Hash"));
     }
+    final var sha2 = hashHeader.toLowerCase(Locale.ROOT);
+    final var references = response.attachmentReferences.getOrDefault(sha2, List.of());
     // Hydration creates a defensive copy for every matching reference.
-    final var copies = countAttachmentCopies(response.body, sha2);
+    final long copies = Math.max(1, references.size());
     final var remainingBytesPerCopy = (maxTotalAttachmentBytes - response.attachmentBytes) / copies;
     final var allowedBytes = (int) Math.min(maxAttachmentBytes, remainingBytesPerCopy);
     return DataBufferUtils.join(content, allowedBytes)
@@ -219,28 +196,47 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
         .defaultIfEmpty(new byte[0])
         .doOnNext(
             bytes -> {
+              verifyAttachment(sha2, bytes, references);
               response.attachmentBytes += copies * bytes.length;
               response.attachmentContents.put(sha2, bytes);
             })
         .then();
   }
 
-  private static long countAttachmentCopies(Object body, String sha2) {
-    final var statements =
-        body instanceof Statement statement
-            ? List.of(statement)
-            : ((StatementResult) body).getStatements();
-    if (statements == null) {
-      return 1;
+  private static void verifyAttachment(String sha2, byte[] bytes, List<Attachment> references) {
+    final byte[] digest;
+    try {
+      digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+    } catch (NoSuchAlgorithmException cause) {
+      throw new IllegalStateException("SHA-256 is unavailable", cause);
     }
-    return Math.max(
-        1,
-        statements.stream()
-            .map(Statement::getAttachments)
-            .filter(Objects::nonNull)
-            .flatMap(List::stream)
-            .filter(attachment -> sha2.equals(attachment.getSha2()))
-            .count());
+    if (!HexFormat.of().formatHex(digest).equals(sha2)) {
+      throw new DecodingException("Attachment SHA-256 digest does not match X-Experience-API-Hash");
+    }
+    for (final var attachment : references) {
+      final var length = attachment.getLength();
+      if (length != null && length != bytes.length) {
+        throw new DecodingException(
+            "Attachment length mismatch for "
+                + sha2
+                + ": expected "
+                + length
+                + " bytes, received "
+                + bytes.length);
+      }
+    }
+  }
+
+  private static Stream<Attachment> attachmentReferences(Statement statement) {
+    final var attachments = streamOf(statement.getAttachments());
+    if (statement.getObject() instanceof SubStatement subStatement) {
+      return Stream.concat(attachments, streamOf(subStatement.getAttachments()));
+    }
+    return attachments;
+  }
+
+  private static <T> Stream<T> streamOf(List<T> values) {
+    return values == null ? Stream.empty() : values.stream();
   }
 
   private static DecodingException limitError(DataBufferLimitException cause) {
@@ -248,24 +244,27 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
     return new DecodingException(cause.getMessage(), cause);
   }
 
-  private static void releasePartEvent(PartEvent event) {
-    // A form field already holds a String. Calling content() would create a new buffer.
-    if (!(event instanceof FormPartEvent)) {
-      DataBuffers.release(event.content());
-    }
-  }
-
-  private record PartChunk(PartEvent event) {
-    void release() {
-      releasePartEvent(event);
-    }
-  }
-
   private static final class MultipartResponse {
     private final Map<String, byte[]> attachmentContents = new HashMap<>();
+    private Map<String, List<Attachment>> attachmentReferences = Map.of();
     private boolean readJsonPart;
     private Object body;
     private long attachmentBytes;
+
+    private void setBody(Object body) {
+      this.body = body;
+      final var statements =
+          body instanceof Statement statement
+              ? Stream.of(statement)
+              : streamOf(((StatementResult) body).getStatements());
+      attachmentReferences =
+          statements
+              .flatMap(StatementHttpMessageReader::attachmentReferences)
+              .filter(attachment -> attachment.getSha2() != null)
+              .collect(
+                  Collectors.groupingBy(
+                      attachment -> attachment.getSha2().toLowerCase(Locale.ROOT)));
+    }
   }
 
   private Object hydrateResponse(Object object, Map<String, byte[]> contents) {
@@ -290,18 +289,34 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
   }
 
   private Statement hydrateAttachments(Statement statement, Map<String, byte[]> contents) {
-    final var attachments = statement.getAttachments();
-    if (attachments == null || attachments.isEmpty()) {
-      return statement;
+    if (statement.getObject() instanceof SubStatement subStatement) {
+      final var attachments = subStatement.getAttachments();
+      final var hydrated = hydrateAttachments(attachments, contents);
+      if (hydrated != attachments) {
+        statement = statement.withObject(subStatement.withAttachments(hydrated));
+      }
+    }
+    return statement.withAttachments(hydrateAttachments(statement.getAttachments(), contents));
+  }
+
+  private List<Attachment> hydrateAttachments(
+      List<Attachment> attachments, Map<String, byte[]> contents) {
+    if (attachments == null) {
+      return attachments;
     }
 
-    return statement.withAttachments(
-        attachments.stream()
-            .map(
-                attachment -> {
-                  final var content = contents.get(attachment.getSha2());
-                  return content == null ? attachment : attachment.withContent(content);
-                })
-            .toList());
+    List<Attachment> hydrated = null;
+    for (int index = 0; index < attachments.size(); index++) {
+      final var attachment = attachments.get(index);
+      final var sha2 = attachment.getSha2();
+      final var content = sha2 == null ? null : contents.get(sha2.toLowerCase(Locale.ROOT));
+      if (content != null) {
+        if (hydrated == null) {
+          hydrated = new ArrayList<>(attachments);
+        }
+        hydrated.set(index, attachment.withContent(content));
+      }
+    }
+    return hydrated == null ? attachments : hydrated;
   }
 }

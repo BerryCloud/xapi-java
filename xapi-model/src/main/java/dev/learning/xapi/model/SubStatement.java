@@ -89,6 +89,16 @@ public class SubStatement implements StatementObject, CoreStatement {
         attachments == null ? null : Collections.unmodifiableList(new ArrayList<>(attachments));
   }
 
+  /**
+   * Returns a copy of this SubStatement with the supplied attachments.
+   *
+   * @param attachments the attachments to copy, or null to omit them
+   * @return the SubStatement with the supplied attachments
+   */
+  public SubStatement withAttachments(List<Attachment> attachments) {
+    return new SubStatement(actor, verb, object, result, context, timestamp, attachments);
+  }
+
   /** Builder for SubStatement. */
   public static class Builder {
 
