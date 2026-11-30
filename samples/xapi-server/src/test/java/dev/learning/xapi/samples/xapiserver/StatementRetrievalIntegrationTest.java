@@ -154,6 +154,37 @@ class StatementRetrievalIntegrationTest {
     assertEquals("", more(result).toString());
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void followsShortMoreLinksForLongQueries(boolean alternate) throws Exception {
+    store(
+        statement(1),
+        statement(2).withActor(Agent.builder().mbox("mailto:other@example.com").build()),
+        statement(3));
+    final var agent =
+        Agent.builder().mbox(MBOX).name("a".repeat(alternate ? 8_300 : 7_890)).build();
+    final var uri =
+        query()
+            .queryParam("agent", "{agent}")
+            .queryParam("limit", "1")
+            .encode()
+            .build(mapper.writeValueAsString(agent));
+    final var first =
+        alternate
+            ? readPage(
+                HttpRequest.newBuilder(URI.create(endpoint() + "?method=GET"))
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(uri.getRawQuery())))
+            : get(uri);
+
+    assertThat(ids(first), contains(statementId(3)));
+    assertTrue(more(first).toASCIIString().length() < 128, "Continuation URL exceeded 127 bytes");
+    final var last = next(first);
+    assertThat(ids(last), contains(statementId(1)));
+    assertEquals("", more(last).toString());
+    assertEquals(last, next(first));
+  }
+
   @Test
   void zeroUsesTheSameMaximumAsAnOmittedOrLargerLimit() throws Exception {
     store(IntStream.rangeClosed(21, 32).mapToObj(this::statement).toArray(Statement[]::new));
@@ -256,8 +287,15 @@ class StatementRetrievalIntegrationTest {
   }
 
   private JsonNode get(URI uri) throws Exception {
+    return readPage(HttpRequest.newBuilder(uri));
+  }
+
+  private JsonNode readPage(HttpRequest.Builder builder) throws Exception {
     final var request =
-        HttpRequest.newBuilder(uri).header("X-Experience-API-Version", "1.0.3").build();
+        builder
+            .version(HttpClient.Version.HTTP_1_1)
+            .header("X-Experience-API-Version", "1.0.3")
+            .build();
     try (var client = HttpClient.newHttpClient()) {
       final var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(200, response.statusCode(), response.body());

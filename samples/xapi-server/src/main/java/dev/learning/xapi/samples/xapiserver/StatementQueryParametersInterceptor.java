@@ -70,6 +70,10 @@ public class StatementQueryParametersInterceptor implements HandlerInterceptor {
               HttpStatus.BAD_REQUEST, id + " may only be combined with format and attachments");
         }
       }
+      if (parameters.contains("cursor") && parameters.size() != 1) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "cursor must be the only parameter");
+      }
       for (final var name : LIST_PARAMETERS) {
         final var values = request.getParameterValues(name);
         if (values != null && (values.length != 1 || values[0].isBlank())) {

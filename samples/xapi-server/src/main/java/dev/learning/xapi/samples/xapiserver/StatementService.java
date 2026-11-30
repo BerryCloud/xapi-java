@@ -40,6 +40,7 @@ public class StatementService {
   private final StatementRepository repository;
   private final ObjectMapper mapper;
   private final StatementConsistency consistency;
+  private final StatementContinuations continuations;
 
   /**
    * StatementService Constructor.
@@ -47,15 +48,18 @@ public class StatementService {
    * @param repository the statement repository
    * @param mapper the configured xAPI mapper
    * @param consistency the statement retrieval boundary tracker
+   * @param continuations the continuation queries for issued links
    */
   public StatementService(
       StatementRepository repository,
       @Qualifier("xapiJsonMapper") ObjectMapper mapper,
-      StatementConsistency consistency) {
+      StatementConsistency consistency,
+      StatementContinuations continuations) {
 
     this.repository = repository;
     this.mapper = mapper;
     this.consistency = consistency;
+    this.continuations = continuations;
   }
 
   /**
@@ -80,8 +84,7 @@ public class StatementService {
    * @param moreLink constructs the URL for the next page
    * @return the result page
    */
-  public StatementResult getStatements(
-      StatementQuery query, Function<StatementQuery.Cursor, URI> moreLink) {
+  public StatementResult getStatements(StatementQuery query, Function<UUID, URI> moreLink) {
     final int pageSize =
         query.limit().signum() == 0
             ? MAX_PAGE_SIZE
@@ -90,7 +93,7 @@ public class StatementService {
     final var direction = query.ascending() ? Direction.ASC : Direction.DESC;
     final var rows =
         repository.findMatchingPage(
-            query.agent() == null ? null : StatementAgentIdentity.key(query.agent()),
+            query.agentIdentity(),
             Objects.toString(query.verb(), null),
             Objects.toString(query.activity(), null),
             query.registration(),
@@ -103,10 +106,21 @@ public class StatementService {
     URI more = URI.create("");
     if (rows.size() > pageSize) {
       final var last = rows.get(pageSize - 1);
-      more = moreLink.apply(new StatementQuery.Cursor(last.getStored(), last.getId()));
+      more = moreLink.apply(continuations.create(query.after(last.getStored(), last.getId())));
     }
     final var statements = rows.stream().limit(pageSize).map(this::convertToStatement).toList();
     return StatementResult.builder().statements(statements).more(more).build();
+  }
+
+  /**
+   * Continues a statement query using the filters and position recorded for a continuation link.
+   *
+   * @param cursor the continuation token
+   * @param moreLink constructs the URL for the next page
+   * @return the result page, or empty if the token is unknown or expired
+   */
+  public Optional<StatementResult> getMoreStatements(UUID cursor, Function<UUID, URI> moreLink) {
+    return continuations.find(cursor).map(query -> getStatements(query, moreLink));
   }
 
   /**

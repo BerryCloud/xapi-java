@@ -16,7 +16,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigInteger;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -34,7 +33,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.UriComponentsBuilder;
-import org.springframework.web.util.UriUtils;
 
 /**
  * Basic implementation of xAPI statements GET, PUT and POST resources.
@@ -105,14 +103,13 @@ public class StatementController {
    * @param until the inclusive upper bound on stored time
    * @param limit the requested page size, or zero for the server maximum
    * @param ascending whether to return the oldest statements first
-   * @param cursor the continuation position from a previous page
-   * @param request the request whose parameters are carried forward
+   * @param request the request whose resource path is used for the continuation link
    * @return the result page
    * @see <a href=
    *     "https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Communication.md#213-get-statements">GET
    *     Statements</a>
    */
-  @GetMapping(params = {"!statementId", "!voidedStatementId"})
+  @GetMapping(params = {"!statementId", "!voidedStatementId", "!cursor"})
   public ResponseEntity<StatementResult> getStatements(
       @Valid @ValidActor @RequestParam(required = false) Actor agent,
       @HasScheme @RequestParam(required = false) URI verb,
@@ -122,14 +119,13 @@ public class StatementController {
       @RequestParam(required = false) Instant until,
       @Pattern(regexp = "[0-9]+") @RequestParam(defaultValue = "0") String limit,
       @RequestParam(defaultValue = "false") boolean ascending,
-      @RequestParam(required = false) StatementQuery.Cursor cursor,
       HttpServletRequest request) {
 
     log.debug("GET statements");
 
     final var query =
         new StatementQuery(
-            agent,
+            agent == null ? null : StatementAgentIdentity.key(agent),
             verb,
             activity,
             registration,
@@ -137,25 +133,32 @@ public class StatementController {
             until,
             new BigInteger(limit),
             ascending,
-            cursor);
+            null);
     return ResponseEntity.ok(
         statementService.getStatements(query, next -> moreLink(request, next)));
   }
 
-  private URI moreLink(HttpServletRequest request, StatementQuery.Cursor cursor) {
-    final var uri = UriComponentsBuilder.fromPath(request.getRequestURI());
-    request
-        .getParameterMap()
-        .forEach(
-            (name, values) -> {
-              if (!name.equals("cursor")) {
-                for (var value : values) {
-                  uri.queryParam(name, UriUtils.encode(value, StandardCharsets.UTF_8));
-                }
-              }
-            });
-    uri.queryParam("cursor", UriUtils.encode(cursor.toString(), StandardCharsets.UTF_8));
-    return uri.build(true).toUri();
+  /**
+   * Gets the next page using a previously issued continuation token.
+   *
+   * @param cursor the token returned in the more link
+   * @param request the request whose resource path is used for the next link
+   * @return the result page or 404 if the token is unknown or expired
+   */
+  @GetMapping(params = {"cursor", "!statementId", "!voidedStatementId"})
+  public ResponseEntity<StatementResult> getMoreStatements(
+      @RequestParam UUID cursor, HttpServletRequest request) {
+    return statementService
+        .getMoreStatements(cursor, next -> moreLink(request, next))
+        .map(ResponseEntity::ok)
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  private URI moreLink(HttpServletRequest request, UUID cursor) {
+    return UriComponentsBuilder.fromPath(request.getRequestURI())
+        .queryParam("cursor", cursor)
+        .build(true)
+        .toUri();
   }
 
   /**

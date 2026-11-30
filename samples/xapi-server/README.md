@@ -58,8 +58,10 @@ exclusive and `until` inclusive.
 Lists are newest first by default. Set `ascending=true` for oldest first.
 Statement IDs break ties in the same sort direction. The server returns up to 10
 statements per page when `limit` is omitted, zero, or greater than 10. To continue,
-follow the relative `more` link as returned. An empty `more` string marks the
-final page, and queries with no matches return an empty `statements` array.
+follow the relative `more` link as returned. Its opaque cursor identifies the
+original query and page position, which the running sample keeps for 24 hours.
+An empty `more` string marks the final page, and queries with no matches return
+an empty `statements` array.
 
 Voiding, StatementRef matching, related-agent and related-activity matching,
 and response formatting remain follow-up work. Valid `voidedStatementId`

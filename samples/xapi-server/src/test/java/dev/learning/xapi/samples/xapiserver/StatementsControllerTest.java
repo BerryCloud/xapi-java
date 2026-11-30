@@ -261,6 +261,23 @@ class StatementControllerTest {
   }
 
   @Test
+  void rejectsAdditionalFiltersAlongsideAContinuation() throws Exception {
+    mvc.perform(
+            get("/xapi/statements")
+                .param("cursor", UUID.randomUUID().toString())
+                .param("limit", "1"))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(statementService);
+  }
+
+  @Test
+  void returnsNotFoundForAnUnknownContinuation() throws Exception {
+    final var cursor = UUID.randomUUID();
+    mvc.perform(get("/xapi/statements").param("cursor", cursor.toString()))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
   void rejectsInvalidHeadRequest() throws Exception {
     mvc.perform(head("/xapi/statements").param("unknown", "value"))
         .andExpect(status().isBadRequest());
