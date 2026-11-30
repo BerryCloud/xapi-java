@@ -132,11 +132,14 @@ final class MultipartPartReader implements MultiPart.Parser.Listener {
     }
 
     private static BufferSlices open(DataBuffer input) {
+      BufferSlices slices = null;
       try {
-        return new BufferSlices(input, input.readableByteBuffers());
-      } catch (RuntimeException | Error cause) {
-        DataBuffers.release(input);
-        throw cause;
+        slices = new BufferSlices(input, input.readableByteBuffers());
+        return slices;
+      } finally {
+        if (slices == null) {
+          DataBuffers.release(input);
+        }
       }
     }
 
