@@ -132,7 +132,8 @@ Statement[] statements = moreStatementResult.getStatements();
 
 ### Getting Statements as Iterator (and processing them as a Stream)
 
-In most cases it is preferable to use `getStatementIterator()` instead of `getStatments()` and `getMoreStatements()`.
+`getStatementIterator()` follows pagination links automatically. Creating the iterator and fetching
+additional pages can block the calling thread.
 
 Example:
 
@@ -144,6 +145,19 @@ statements.toStream().limit(100).forEach(s -> {
     // add logic here...
   });
 ```
+
+### Streaming Statements asynchronously
+
+`getStatementFlux()` returns a Reactor `Flux<Statement>`. It emits statements in LRS response order
+and follows the LRS's pagination links when the subscriber needs another page. Use the builder
+overload to apply filters to the initial request.
+
+```java
+Flux<Statement> statements = client.getStatementFlux(r -> r.verb(Verb.ATTEMPTED)).take(100);
+```
+
+Subscribe to the returned publisher or return it from a reactive handler. `take(100)` stops the stream
+after the first 100 matching statements and avoids fetching any further pages.
 
 ### Posting a Statement
 

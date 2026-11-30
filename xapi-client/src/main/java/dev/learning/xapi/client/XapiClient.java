@@ -30,6 +30,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.Assert;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
@@ -1090,6 +1091,51 @@ public class XapiClient {
   // Enhanced features
 
   /**
+   * Streams the Statements matching the request in LRS response order using nonblocking requests.
+   *
+   * <p>Each subscription starts a fresh query. Pages are requested only when there is outstanding
+   * demand and the current page is exhausted. Pagination follows the LRS's {@code more} links,
+   * including through empty pages. A cycle of empty pages signals an {@link IllegalStateException}.
+   *
+   * @param request the parameters of the get statements request
+   * @return a {@link Flux} of matching statements
+   */
+  public Flux<Statement> getStatementFlux(GetStatementsRequest request) {
+    return Flux.defer(
+        () -> {
+          final var pagination = new StatementPagination(request);
+          // Hide the scalar source so concatMap waits for demand before fetching each page.
+          return Flux.just(pagination)
+              .hide()
+              .concatMap(StatementPagination::nextPage, 0)
+              .repeat(pagination::hasMore);
+        });
+  }
+
+  /**
+   * Streams matching Statements using nonblocking requests.
+   *
+   * @param request configures the get statements request
+   * @return a {@link Flux} of matching statements
+   * @see #getStatementFlux(GetStatementsRequest)
+   */
+  public Flux<Statement> getStatementFlux(Consumer<GetStatementsRequest.Builder> request) {
+    final var builder = GetStatementsRequest.builder();
+    request.accept(builder);
+    return getStatementFlux(builder.build());
+  }
+
+  /**
+   * Streams all Statements using nonblocking requests.
+   *
+   * @return a {@link Flux} of statements
+   * @see #getStatementFlux(GetStatementsRequest)
+   */
+  public Flux<Statement> getStatementFlux() {
+    return getStatementFlux(GetStatementsRequest.builder().build());
+  }
+
+  /**
    * Gets a list of Statements as a {@link StatementIterator}.
    *
    * <p>This method loads ALL of Statements which fullfills the request filters from the LRS
@@ -1192,6 +1238,51 @@ public class XapiClient {
                         .statementReferenceObject(o -> o.id(targetStatementId))));
   }
 
+  private static StatementResult requireStatementResult(ResponseEntity<StatementResult> response) {
+    final var result = response.getBody();
+    if (result == null) {
+      throw new MissingResponseBodyException();
+    }
+    return result;
+  }
+
+  private class StatementPagination {
+
+    private final GetStatementsRequest request;
+    private final HashSet<URI> visitedMore = new HashSet<>();
+    private URI more;
+
+    private StatementPagination(GetStatementsRequest request) {
+      this.request = request;
+    }
+
+    private boolean hasMore() {
+      return more != null;
+    }
+
+    private Flux<Statement> nextPage() {
+      if (hasMore() && !visitedMore.add(more)) {
+        return Flux.error(
+            new IllegalStateException("Statement pagination cycle without returning statements"));
+      }
+
+      final var response =
+          hasMore() ? getMoreStatements(r -> r.more(more)) : getStatements(request);
+      return response
+          .map(XapiClient::requireStatementResult)
+          .flatMapMany(
+              result -> {
+                more = result.hasMore() ? result.getMore() : null;
+                final var statements = result.getStatements();
+                if (statements == null || statements.isEmpty()) {
+                  return Flux.empty();
+                }
+                visitedMore.clear();
+                return Flux.fromIterable(statements);
+              });
+    }
+  }
+
   /**
    * StatementIterator. Iterates through the Statements of the result of a {@link
    * XapiClient#getStatements(GetStatementsRequest)}. If more Statements are available it
@@ -1223,10 +1314,7 @@ public class XapiClient {
     }
 
     private void init(ResponseEntity<StatementResult> response) {
-      final var statementResult = response.getBody();
-      if (statementResult == null) {
-        throw new MissingResponseBodyException();
-      }
+      final var statementResult = requireStatementResult(response);
       more = statementResult.hasMore() ? statementResult.getMore() : null;
       final var s = statementResult.getStatements();
       statements = s == null ? Collections.emptyIterator() : s.iterator();
