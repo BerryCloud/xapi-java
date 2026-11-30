@@ -301,17 +301,22 @@ public class StatementHttpMessageReader extends LoggingCodecSupport
 
   private List<Attachment> hydrateAttachments(
       List<Attachment> attachments, Map<String, byte[]> contents) {
-    if (attachments == null || attachments.isEmpty()) {
-      return attachments;
+    if (attachments == null) {
+      return null;
     }
 
-    return attachments.stream()
-        .map(
-            attachment -> {
-              final var sha2 = attachment.getSha2();
-              final var content = sha2 == null ? null : contents.get(sha2.toLowerCase(Locale.ROOT));
-              return content == null ? attachment : attachment.withContent(content);
-            })
-        .toList();
+    List<Attachment> hydrated = null;
+    for (int index = 0; index < attachments.size(); index++) {
+      final var attachment = attachments.get(index);
+      final var sha2 = attachment.getSha2();
+      final var content = sha2 == null ? null : contents.get(sha2.toLowerCase(Locale.ROOT));
+      if (content != null) {
+        if (hydrated == null) {
+          hydrated = new ArrayList<>(attachments);
+        }
+        hydrated.set(index, attachment.withContent(content));
+      }
+    }
+    return hydrated == null ? attachments : hydrated;
   }
 }
