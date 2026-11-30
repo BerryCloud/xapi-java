@@ -24,7 +24,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** State document storage for the sample LRS. */
+/** Document storage for the sample LRS's State and Profile Resources. */
 @Service
 @Transactional
 public class StateService {
@@ -66,6 +66,15 @@ public class StateService {
         "account",
         agent.getAccount().getHomePage().toString(),
         agent.getAccount().getName());
+  }
+
+  String activityProfileScope(String activityId) {
+    return digest("activity-profile", activityId);
+  }
+
+  String agentProfileScope(Agent agent) {
+    // This namespace cannot be a State scope's absolute activity IRI.
+    return scope("agent-profile", agent);
   }
 
   /**
@@ -115,22 +124,57 @@ public class StateService {
       boolean merge,
       String ifMatch,
       String ifNoneMatch) {
-    StateEntity existing = get(scope, registration, stateId).orElse(null);
-    checkPreconditions(existing, ifMatch, ifNoneMatch);
-    if (merge) {
-      ObjectNode posted = jsonObject(contents, contentType);
-      if (existing != null) {
-        ObjectNode stored = jsonObject(existing.getContents(), existing.getContentType());
-        stored.setAll(posted);
-        try {
-          contents = mapper.writeValueAsBytes(stored);
-        } catch (JacksonException e) {
-          throw new IllegalStateException("Cannot serialize merged state", e);
-        }
+    writeDocument(
+        new StateKey(scope, registration, stateId),
+        contents,
+        contentType,
+        merge,
+        ifMatch,
+        ifNoneMatch,
+        false);
+  }
+
+  void storeProfile(
+      String scope,
+      String profileId,
+      byte[] contents,
+      String contentType,
+      boolean merge,
+      String ifMatch,
+      String ifNoneMatch) {
+    writeDocument(
+        new StateKey(scope, StateKey.NIL_REGISTRATION, profileId),
+        contents,
+        contentType,
+        merge,
+        ifMatch,
+        ifNoneMatch,
+        true);
+  }
+
+  private void writeDocument(
+      StateKey key,
+      byte[] contents,
+      String contentType,
+      boolean merge,
+      String ifMatch,
+      String ifNoneMatch,
+      boolean profile) {
+    StateEntity existing = repository.findById(key).orElse(null);
+    if (profile && !merge && ifMatch == null && ifNoneMatch == null) {
+      if (existing == null) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "Profile PUT requires If-Match or If-None-Match");
       }
+      throw new ResponseStatusException(
+          HttpStatus.CONFLICT, "GET the current profile and retry with its ETag in If-Match");
+    }
+    checkPreconditions(existing, ifMatch, ifNoneMatch);
+    if (merge && (!profile || existing != null || isJson(contentType))) {
+      contents = merge(existing, contents, contentType, profile ? "profile" : "state");
     }
     StateEntity state = existing == null ? new StateEntity() : existing;
-    state.setId(new StateKey(scope, registration, stateId));
+    state.setId(key);
     state.setContents(contents);
     state.setContentType(contentType);
     state.setUpdated(Instant.now());
@@ -173,22 +217,40 @@ public class StateService {
     return "\"" + hash("SHA-1", contents) + "\"";
   }
 
-  private ObjectNode jsonObject(byte[] contents, String contentType) {
+  private byte[] merge(StateEntity existing, byte[] contents, String contentType, String resource) {
+    ObjectNode stored;
     try {
-      MediaType type = MediaType.parseMediaType(contentType);
-      if (!type.getType().equalsIgnoreCase("application")
-          || !type.getSubtype().equalsIgnoreCase("json")) {
-        throw new IllegalArgumentException("POST requires application/json documents");
+      ObjectNode posted = jsonObject(contents, contentType);
+      if (existing == null) {
+        return contents;
       }
-      var node =
-          mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(contents);
-      if (node instanceof ObjectNode object) {
-        return object;
-      }
-      throw new IllegalArgumentException("POST requires JSON objects");
+      stored = jsonObject(existing.getContents(), existing.getContentType());
+      stored.setAll(posted);
     } catch (JacksonException | IllegalArgumentException e) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot merge state document", e);
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Cannot merge " + resource + " document", e);
     }
+    try {
+      return mapper.writeValueAsBytes(stored);
+    } catch (JacksonException e) {
+      throw new IllegalStateException("Cannot serialize merged " + resource, e);
+    }
+  }
+
+  private ObjectNode jsonObject(byte[] contents, String contentType) {
+    if (!isJson(contentType)) {
+      throw new IllegalArgumentException("POST requires application/json documents");
+    }
+    var node =
+        mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(contents);
+    if (node instanceof ObjectNode object) {
+      return object;
+    }
+    throw new IllegalArgumentException("POST requires JSON objects");
+  }
+
+  private static boolean isJson(String contentType) {
+    return MediaType.APPLICATION_JSON.includes(MediaType.parseMediaType(contentType));
   }
 
   private void checkPreconditions(StateEntity state, String ifMatch, String ifNoneMatch) {

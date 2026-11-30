@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-/** Registers request validation for the sample's statement endpoint. */
+/** Registers request validation for the sample LRS. */
 @Configuration(proxyBeanMethods = false)
 public class WebMvcConfiguration implements WebMvcConfigurer {
 
@@ -17,5 +17,11 @@ public class WebMvcConfiguration implements WebMvcConfigurer {
     registry
         .addInterceptor(new StatementQueryParametersInterceptor())
         .addPathPatterns("/xapi/statements");
+    registry
+        .addInterceptor(new ProfileQueryParametersInterceptor("activityId"))
+        .addPathPatterns(ProfileController.ACTIVITY_PROFILE);
+    registry
+        .addInterceptor(new ProfileQueryParametersInterceptor("agent"))
+        .addPathPatterns(ProfileController.AGENT_PROFILE);
   }
 }
