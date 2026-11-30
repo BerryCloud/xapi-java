@@ -45,7 +45,7 @@ public class AlternateRequestSyntaxFilter extends OncePerRequestFilter {
       return;
     }
     if (!query.containsKey("method")) {
-      chain.doFilter(request, response);
+      chain.doFilter(ProfileDocumentRequest.preserveBody(request, query), response);
       return;
     }
     if (!"POST".equals(request.getMethod())
@@ -64,7 +64,7 @@ public class AlternateRequestSyntaxFilter extends OncePerRequestFilter {
       response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Invalid alternate request form");
       return;
     }
-    chain.doFilter(translated, response);
+    chain.doFilter(ProfileDocumentRequest.preserveBody(translated, null), response);
   }
 
   private static MultiValueMap<String, String> decodeForm(String encoded) {

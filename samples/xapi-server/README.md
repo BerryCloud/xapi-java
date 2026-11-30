@@ -1,6 +1,6 @@
 # xAPI server
 
-This sample demonstrates how the xAPI model can be used in applications that receive xAPI statements and store activity state documents. It is a teaching example implementing a subset of xAPI, rather than a production LRS.
+This sample demonstrates how the xAPI model can be used in applications that receive xAPI statements and store state and profile documents. The teaching example implements a subset of xAPI.
 
 ## Lombok Usage
 
@@ -115,6 +115,28 @@ GET responses include a quoted SHA-1 ETag and Last-Modified metadata when docume
 Documents use the same H2/JPA storage as the statement sample. The default embedded H2 database is transient, so documents are lost when the application stops. Authentication, cross-instance creation conflicts and full xAPI conformance remain outside the scope of this example.
 
 State documents use a composite primary key of activity/agent scope, registration UUID and state id. All key columns are non-null. State ids use H2's unbounded `VARCHAR` rather than a LOB so they can participate in the key without imposing a 255-character limit. Other database engines may require a different mapping for long indexed identifiers.
+
+## Activity and Agent profiles
+
+`/xapi/activities/profile` requires an absolute `activityId` IRI.
+`/xapi/agents/profile` requires a JSON `agent` with one inverse functional
+identifier. Agent names, property order and the optional `objectType` do not
+affect identity. Profiles can be created before the activity or Agent appears
+in a statement.
+
+GET and HEAD use `profileId` to address a document. Omit `profileId` to list
+profile ids in the scope. Add `since` to list only ids modified strictly after
+that timestamp. Both methods return a quoted ETag and include Last-Modified
+when a matching document exists. HEAD returns the headers only.
+
+PUT, POST and DELETE require `profileId` and return 204 on success. PUT replaces
+the bytes and media type. POST creates a missing document or shallow-merges an
+existing `application/json` object with another JSON object.
+
+Use `If-None-Match: *` to create with PUT and `If-Match` with the current ETag to
+replace. A PUT without either header returns 400 for a missing document or 409
+with instructions to fetch the current ETag for an existing document. A failed
+precondition returns 412. POST and DELETE also honor supplied preconditions.
 
 ## Response headers
 

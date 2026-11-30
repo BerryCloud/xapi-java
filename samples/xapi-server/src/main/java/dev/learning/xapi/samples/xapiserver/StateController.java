@@ -65,37 +65,14 @@ public class StateController {
       @RequestParam(required = false) String stateId,
       @RequestParam(required = false) Instant since)
       throws JacksonException {
-    String scope = service.scope(activityId.toString(), agent);
-    if (stateId != null) {
-      if (since != null) {
-        return ResponseEntity.badRequest().build();
-      }
-      return service
-          .get(scope, registration, stateId)
-          .map(
-              state ->
-                  ResponseEntity.ok()
-                      .contentType(MediaType.parseMediaType(state.getContentType()))
-                      .eTag(StateService.etag(state.getContents()))
-                      .lastModified(state.getUpdated())
-                      .body(state.getContents()))
-          .orElseGet(() -> ResponseEntity.notFound().build());
-    }
-    var documents = service.list(scope, registration, since);
-    byte[] ids =
-        mapper.writeValueAsBytes(
-            documents.stream()
-                .map(StateRepository.StateMetadata::getStateId)
-                .distinct()
-                .sorted()
-                .toList());
-    var response =
-        ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).eTag(StateService.etag(ids));
-    documents.stream()
-        .map(StateRepository.StateMetadata::getUpdated)
-        .max(Instant::compareTo)
-        .ifPresent(response::lastModified);
-    return response.body(ids);
+    return DocumentResponses.get(
+        service,
+        mapper,
+        service.scope(activityId.toString(), agent),
+        registration,
+        stateId,
+        since,
+        false);
   }
 
   /**
