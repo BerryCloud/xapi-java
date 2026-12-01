@@ -65,14 +65,17 @@ public class StatementController {
   }
 
   /**
-   * Handles voided statement retrieval until voiding support is implemented.
+   * Gets a single voided statement.
    *
    * @param voidedStatementId the id of the voided statement
-   * @return a not implemented response
+   * @return the statement, or 404 if missing or not voided
    */
   @GetMapping(params = {"voidedStatementId", "!statementId"})
-  public ResponseEntity<Void> getVoidedStatement(@RequestParam UUID voidedStatementId) {
-    return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+  public ResponseEntity<Statement> getVoidedStatement(@RequestParam UUID voidedStatementId) {
+    return statementService
+        .getVoidedStatement(voidedStatementId)
+        .map(ResponseEntity::ok)
+        .orElseGet(() -> ResponseEntity.notFound().build());
   }
 
   /**

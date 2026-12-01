@@ -6,6 +6,7 @@ package dev.learning.xapi.samples.xapiserver;
 
 import dev.learning.xapi.model.Activity;
 import dev.learning.xapi.model.Statement;
+import dev.learning.xapi.model.StatementReference;
 import io.hypersistence.utils.hibernate.type.json.JsonType;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
@@ -30,7 +31,11 @@ import tools.jackson.databind.JsonNode;
  * @author Thomas Turrell-Croft
  */
 @Entity
-@Table(indexes = @Index(name = "statement_stored_id", columnList = "stored,id"))
+@Table(
+    indexes = {
+      @Index(name = "statement_stored_id", columnList = "stored,id"),
+      @Index(name = "statement_reference_voiding", columnList = "referenceId,voiding")
+    })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class StatementEntity {
@@ -47,6 +52,12 @@ public class StatementEntity {
   private String activity;
 
   private UUID registration;
+
+  // No foreign key: a reference may be stored before its target.
+  private UUID referenceId;
+
+  @Column(nullable = false)
+  private boolean voiding;
 
   @ElementCollection
   @CollectionTable(
@@ -66,6 +77,9 @@ public class StatementEntity {
     this.verb = value.getVerb().getId().toString();
     this.activity = value.getObject() instanceof Activity object ? object.getId().toString() : null;
     this.registration = value.getContext() == null ? null : value.getContext().getRegistration();
+    this.referenceId =
+        value.getObject() instanceof StatementReference reference ? reference.getId() : null;
+    this.voiding = referenceId != null && verb.equals("http://adlnet.gov/expapi/verbs/voided");
     this.agentIdentities = StatementAgentIdentity.forStatement(value);
     this.statement = statement;
   }
