@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort.Direction;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -40,6 +41,7 @@ public class StatementService {
   private final StatementRepository repository;
   private final ObjectMapper mapper;
   private final StatementConsistency consistency;
+  private final StatementAttachments attachments;
 
   /**
    * StatementService Constructor.
@@ -47,15 +49,18 @@ public class StatementService {
    * @param repository the statement repository
    * @param mapper the configured xAPI mapper
    * @param consistency the statement retrieval boundary tracker
+   * @param attachments the attachment validator and storage
    */
   public StatementService(
       StatementRepository repository,
       @Qualifier("xapiJsonMapper") ObjectMapper mapper,
-      StatementConsistency consistency) {
+      StatementConsistency consistency,
+      StatementAttachments attachments) {
 
     this.repository = repository;
     this.mapper = mapper;
     this.consistency = consistency;
+    this.attachments = attachments;
   }
 
   /**
@@ -123,14 +128,18 @@ public class StatementService {
    * @param statementId the id of the Statement
    * @param statement the Statement to process
    */
+  @Transactional
   public void processStatement(UUID statementId, Statement statement) {
 
     log.info("processing statement: {}", statement);
 
-    // add custom logic here...
-
+    attachments.validate(List.of(statement));
+    if (statement.getId() != null && !statementId.equals(statement.getId())) {
+      throw StatementAttachments.badRequest("Statement ID differs from statementId");
+    }
     consistency.write(
         stored -> repository.save(toEntity(statement.withId(statementId).withStored(stored))));
+    attachments.save(List.of(statement));
   }
 
   /**
@@ -139,8 +148,10 @@ public class StatementService {
    * @param statements the Statements to process
    * @return the statement id's that were processed
    */
+  @Transactional
   public Collection<UUID> processStatements(List<Statement> statements) {
 
+    attachments.validate(statements);
     return consistency.write(
         stored -> {
           final List<Statement> processedStatements = new ArrayList<>();
@@ -152,6 +163,7 @@ public class StatementService {
           }
 
           repository.saveAll(processedStatements.stream().map(this::toEntity).toList());
+          attachments.save(statements);
 
           return processedStatements.stream().map(s -> s.getId()).toList();
         });

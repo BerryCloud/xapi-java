@@ -89,6 +89,45 @@ or is not voided. Single-ID lookups return only the requested statement.
 Related-agent and related-activity matching and response formatting remain
 follow-up work.
 
+## Multipart attachments and signed statements
+
+Statement PUT and POST accept `application/json` and `multipart/mixed`. A
+multipart request starts with an `application/json` part containing one
+statement (PUT) or one statement or an array (POST). Each subsequent part carries
+the original attachment bytes, `X-Experience-API-Hash` and
+`Content-Transfer-Encoding: binary`. Supplied Content-Type, Content-Length and
+Content-Location headers must agree with the attachment metadata. SHA-256,
+SHA-384 and SHA-512 digests are supported. Parts match references by digest,
+including shared attachments and attachments on SubStatements.
+
+An attachment without supplied bytes requires a `fileUrl`. The sample preserves
+that metadata and does not fetch remote content. Unreferenced parts, missing
+bytes, malformed multipart bodies, and inconsistent digests, lengths or headers
+return 400. The multipart parser accepts at most 100 parts, 10 KiB of headers per
+part and 64 MiB per request. The complete batch is validated before statements
+or bytes are written; both are committed in one database transaction.
+
+Add `attachments=true` to ordinary or voided ID lookup or list requests to get
+`multipart/mixed`. Its first part contains the JSON statement or StatementResult,
+including the `more` link. Later parts include stored bytes once per digest.
+Follow `more` unchanged to keep requesting attachments on subsequent pages.
+Omitting `attachments`, or setting it to `false`, returns JSON metadata only.
+
+The usage type `http://adlnet.gov/expapi/attachments/signature` requires supplied
+`application/octet-stream` bytes containing a compact JWS. The sample accepts
+RS256, RS384 and RS512, validates the payload as a complete statement, and
+compares it with the submitted statement using the xAPI 1.0.3 logical comparison
+rules. Meaningful actor, object, result and context changes are rejected. LRS
+assigned fields, Activity definitions, Verb displays and attachments are comparison
+exceptions; Group member ordering and equivalent number representations do not
+change the comparison. Signature bytes are returned unchanged with attachments.
+
+When the protected header includes `x5c`, JJWT verifies the signature against
+the signing certificate. As permitted by xAPI 1.0.3, signatures without `x5c`
+receive structure and payload validation. Certificate chain trust, certificate
+expiry and signer authentication are outside this sample's scope; accepting a
+statement does not establish the signer's identity.
+
 ## JSON persistence
 
 The sample uses Spring Boot's auto-configured Jackson 3 mapper for HTTP and the
