@@ -6,6 +6,7 @@ package dev.learning.xapi.samples.xapiserver;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -19,7 +20,27 @@ import org.springframework.data.repository.CrudRepository;
 public interface StatementRepository extends CrudRepository<StatementEntity, UUID> {
 
   /**
-   * Finds a page of statements by their stored query fields.
+   * Finds a statement with the requested voided status, derived from stored voiding statements.
+   *
+   * @param id the statement ID
+   * @param voided whether the statement must be voided
+   * @return the statement, if its visibility matches
+   */
+  @Query(
+      """
+      select s from StatementEntity s
+      where s.id = :id
+        and (case when s.voiding = false and exists (
+          select 1 from StatementEntity v where v.voiding = true and v.referenceId = s.id
+        ) then true else false end) = :voided
+      """)
+  Optional<StatementEntity> findByIdAndVoided(UUID id, boolean voided);
+
+  /**
+   * Finds visible statements by their own or recursively referenced non-time query fields.
+   *
+   * <p>Referenced targets may be voided. Time bounds, order and paging apply to the referring
+   * statement. Cycle detection terminates self references and circular reference chains.
    *
    * @param agent the agent or identified group identity
    * @param verb the verb IRI
@@ -35,13 +56,35 @@ public interface StatementRepository extends CrudRepository<StatementEntity, UUI
    */
   @Query(
       """
+      with referenceChain as (
+        select s.id as source, s.id as target from StatementEntity s
+        union all
+        select r.source as source, t.referenceId as target
+        from referenceChain r join StatementEntity t on t.id = r.target
+        where t.referenceId is not null
+      ) cycle target set cycleMark
       select s from StatementEntity s
       where (:since is null or s.stored > :since)
         and (:until is null or s.stored <= :until)
-        and (:verb is null or s.verb = :verb)
-        and (:activity is null or s.activity = :activity)
-        and (:registration is null or s.registration = :registration)
-        and (:agent is null or :agent member of s.agentIdentities)
+        and (s.voiding = true or not exists (
+          select 1 from StatementEntity v where v.voiding = true and v.referenceId = s.id
+        ))
+        and (:verb is null or exists (
+          select 1 from referenceChain r join StatementEntity t on t.id = r.target
+          where r.source = s.id and t.verb = :verb
+        ))
+        and (:activity is null or exists (
+          select 1 from referenceChain r join StatementEntity t on t.id = r.target
+          where r.source = s.id and t.activity = :activity
+        ))
+        and (:registration is null or exists (
+          select 1 from referenceChain r join StatementEntity t on t.id = r.target
+          where r.source = s.id and t.registration = :registration
+        ))
+        and (:agent is null or exists (
+          select 1 from referenceChain r join StatementEntity t on t.id = r.target
+          where r.source = s.id and :agent member of t.agentIdentities
+        ))
         and (:cursorStored is null
              or (:ascending = true and (s.stored, s.id) > (:cursorStored, :cursorId))
              or (:ascending = false and (s.stored, s.id) < (:cursorStored, :cursorId)))

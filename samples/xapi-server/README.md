@@ -55,6 +55,12 @@ can match an Agent in a Group's members. The activity filter matches an Activity
 object. The time filters use the LRS-assigned `stored` timestamp, with `since`
 exclusive and `until` inclusive.
 
+A statement with a `StatementRef` object can satisfy each non-time filter
+through its target, recursively, even when the target is voided. References in
+Context do not affect matching. Time bounds, ordering, limits and continuation
+cursors always apply to the referring statement. Visibility and filters are
+applied in the repository before selecting a page.
+
 Lists are newest first by default. Set `ascending=true` for oldest first.
 Statement IDs break ties in the same sort direction. The server returns up to 10
 statements per page when `limit` is omitted, zero, or greater than 10. To continue,
@@ -69,9 +75,19 @@ can happen when an `agent` filter includes a Group with many members. For an
 Identified Group filter, send the Group's `objectType` and identifier to keep the
 link short.
 
-Voiding, StatementRef matching, related-agent and related-activity matching,
-and response formatting remain follow-up work. Valid `voidedStatementId`
-requests return `501 Not Implemented`.
+PUT and POST statements with verb `http://adlnet.gov/expapi/verbs/voided` and a
+`StatementRef` object void their target. The target's stored document is preserved;
+its voided status is derived from stored voiding statements. Targets may arrive
+before or after their voiding statements, including in the same POST batch.
+Voiding statements cannot themselves be voided and remain available in ordinary
+retrieval.
+
+Ordinary `statementId` lookups and lists exclude voided statements. Retrieve a
+voided target with `voidedStatementId`; it returns 404 if the target is missing
+or is not voided. Single-ID lookups return only the requested statement.
+
+Related-agent and related-activity matching and response formatting remain
+follow-up work.
 
 ## JSON persistence
 

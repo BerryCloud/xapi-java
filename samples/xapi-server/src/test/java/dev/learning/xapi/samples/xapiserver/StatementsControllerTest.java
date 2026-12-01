@@ -217,8 +217,9 @@ class StatementControllerTest {
                 .param("voidedStatementId", "04417d92-2d51-4789-92b0-62b0a1b0127b")
                 .param("format", "exact")
                 .param("attachments", "false"))
-        .andExpect(status().isNotImplemented());
-    verifyNoInteractions(statementService);
+        .andExpect(status().isNotFound());
+    verify(statementService)
+        .getVoidedStatement(UUID.fromString("04417d92-2d51-4789-92b0-62b0a1b0127b"));
   }
 
   @Test

@@ -18,6 +18,7 @@ import dev.learning.xapi.model.Agent.AgentObjectType;
 import dev.learning.xapi.model.Context;
 import dev.learning.xapi.model.Group;
 import dev.learning.xapi.model.Statement;
+import dev.learning.xapi.model.StatementReference;
 import dev.learning.xapi.model.Verb;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -26,12 +27,14 @@ import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -207,6 +210,287 @@ class StatementRetrievalIntegrationTest {
     assertThat(ids(member), contains(statementId(42), statementId(41)));
     assertThat(ids(identifiedGroup), contains(statementId(42)));
     assertThat(ids(accountMember), contains(statementId(42)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PUT", "POST"})
+  void voidingPreservesTheTargetAndChangesLookupAndListVisibility(String method) throws Exception {
+    final var target = statement(1);
+    write(method, target);
+    final var original = mapper.readTree(lookup("statementId", target.getId(), 200).body());
+    lookup("voidedStatementId", target.getId(), 404);
+    final var voiding =
+        reference(2, target.getId(), URI.create("http://adlnet.gov/expapi/verbs/voided"));
+
+    // POST also exercises the server-generated statement ID path.
+    final var voidingId = write(method, method.equals("POST") ? voiding.withId(null) : voiding);
+
+    lookup("statementId", target.getId(), 404);
+    final var preserved = mapper.readTree(lookup("voidedStatementId", target.getId(), 200).body());
+    assertEquals(original, preserved);
+    lookup("statementId", voidingId, 200);
+    lookup("voidedStatementId", voidingId, 404);
+    lookup("voidedStatementId", UUID.randomUUID(), 404);
+    lookup("statementId", UUID.randomUUID(), 404);
+    assertThat(ids(get(query().build().toUri())), contains(voidingId.toString()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PUT", "POST"})
+  void aTargetArrivingAfterItsVoidingStatementIsAlreadyVoided(String method) throws Exception {
+    final var target = statement(1);
+    final var voiding = voiding(2, target.getId());
+    write(method, voiding);
+    lookup("voidedStatementId", target.getId(), 404);
+
+    write(method, target);
+
+    lookup("statementId", target.getId(), 404);
+    assertEquals(
+        target.getId().toString(),
+        mapper
+            .readTree(lookup("voidedStatementId", target.getId(), 200).body())
+            .path("id")
+            .asText());
+    assertThat(ids(get(query().build().toUri())), contains(voiding.getId().toString()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void aPostBatchVoidsItsTargetInEitherOrder(boolean targetFirst) throws Exception {
+    final var target = statement(1);
+    final var voiding = voiding(2, target.getId());
+
+    store(targetFirst ? new Statement[] {target, voiding} : new Statement[] {voiding, target});
+
+    lookup("statementId", target.getId(), 404);
+    lookup("voidedStatementId", target.getId(), 200);
+    lookup("statementId", voiding.getId(), 200);
+    assertThat(ids(get(query().build().toUri())), contains(voiding.getId().toString()));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"PUT,false", "PUT,true", "POST,false", "POST,true"})
+  void aVoidingStatementCannotBeVoidedInEitherArrivalOrder(String method, boolean originalFirst)
+      throws Exception {
+    final var target = statement(1);
+    final var original = voiding(2, target.getId());
+    final var attempt = voiding(3, original.getId());
+    write(method, target);
+    write(method, originalFirst ? original : attempt);
+    write(method, originalFirst ? attempt : original);
+
+    lookup("statementId", target.getId(), 404);
+    lookup("voidedStatementId", target.getId(), 200);
+    lookup("statementId", original.getId(), 200);
+    lookup("voidedStatementId", original.getId(), 404);
+    lookup("statementId", attempt.getId(), 200);
+    assertThat(ids(get(query().build().toUri())), contains(statementId(3), statementId(2)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void aBatchCannotVoidAVoidingStatement(boolean originalFirst) throws Exception {
+    final var target = statement(1);
+    final var original = voiding(2, target.getId());
+    final var attempt = voiding(3, original.getId());
+
+    store(
+        originalFirst
+            ? new Statement[] {target, original, attempt}
+            : new Statement[] {attempt, original, target});
+
+    lookup("statementId", target.getId(), 404);
+    lookup("voidedStatementId", target.getId(), 200);
+    lookup("statementId", original.getId(), 200);
+    lookup("voidedStatementId", original.getId(), 404);
+    assertThat(ids(get(query().build().toUri())), contains(statementId(3), statementId(2)));
+  }
+
+  @Test
+  void referencesMatchRecursivelyThroughAVoidedTargetAndUseTheirOwnStoredTimes() throws Exception {
+    final var targetTime = clock.advance();
+    store(statement(1));
+    final var lower = clock.advance();
+    final var otherVerb = URI.create("https://example.com/verbs/confirmed");
+    // These references have none of the target's non-time fields themselves.
+    store(reference(2, UUID.fromString(statementId(1)), otherVerb));
+    final var upper = clock.advance();
+    store(reference(3, UUID.fromString(statementId(2)), otherVerb));
+    clock.advance();
+    store(voiding(4, UUID.fromString(statementId(1))));
+
+    final var bounded =
+        get(combinedQuery(query().queryParam("since", lower).queryParam("until", upper)));
+    assertThat(ids(bounded), contains(statementId(3)));
+    assertEquals(upper.toString(), bounded.path("statements").get(0).path("stored").asText());
+    assertThat(
+        ids(get(combinedQuery(query().queryParam("since", targetTime).queryParam("until", lower)))),
+        contains(statementId(2)));
+    assertThat(
+        ids(get(combinedQuery(query()))), contains(statementId(4), statementId(3), statementId(2)));
+    // Single ID lookup never expands a reference into the target statement.
+    assertEquals(
+        statementId(2),
+        mapper
+            .readTree(lookup("statementId", UUID.fromString(statementId(3)), 200).body())
+            .path("object")
+            .path("id")
+            .asText());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void referencesAndVisibilityAreFilteredBeforeTraversingPages(boolean ascending) throws Exception {
+    store(statement(1));
+    clock.advance();
+    final var target = UUID.fromString(statementId(1));
+    store(voiding(2, target));
+    clock.advance();
+    final var references =
+        IntStream.rangeClosed(10, 23)
+            .mapToObj(n -> reference(n, target, URI.create("https://example.com/verbs/confirmed")))
+            .toArray(Statement[]::new);
+    store(references);
+    clock.advance();
+    // These voiding statements also match through the references they target.
+    store(
+        voiding(30, UUID.fromString(statementId(10))),
+        voiding(31, UUID.fromString(statementId(15))),
+        voiding(32, UUID.fromString(statementId(23))),
+        statement(40).withVerb(Verb.builder().id(URI.create("https://example.com/other")).build()));
+    final var expected = new ArrayList<String>();
+    expected.add(statementId(2));
+    IntStream.rangeClosed(10, 23)
+        .filter(n -> n != 10 && n != 15 && n != 23)
+        .mapToObj(this::statementId)
+        .forEach(expected::add);
+    expected.addAll(List.of(statementId(30), statementId(31), statementId(32)));
+    final var ordered = ascending ? expected : expected.reversed();
+
+    var page =
+        get(combinedQuery(query().queryParam("limit", "2").queryParam("ascending", ascending)));
+    final var actual = new ArrayList<String>();
+    while (true) {
+      assertEquals(
+          ordered.subList(actual.size(), Math.min(actual.size() + 2, ordered.size())), ids(page));
+      actual.addAll(ids(page));
+      if (more(page).toString().isEmpty()) {
+        break;
+      }
+      page = next(page);
+    }
+    assertEquals(ordered, actual);
+  }
+
+  @Test
+  void missingTargetsAndReferenceCyclesTerminateAndStillMatchTheirOwnFields() throws Exception {
+    final var verb = URI.create("https://example.com/verbs/" + registration);
+    final var first = reference(1, UUID.fromString(statementId(2)), verb);
+    final var second =
+        reference(2, first.getId(), URI.create("https://example.com/verbs/confirmed"));
+    final var self = reference(3, UUID.fromString(statementId(3)), verb);
+    final var missing = reference(4, UUID.randomUUID(), verb);
+    store(first, second, self, missing, voiding(5, UUID.fromString(statementId(5))));
+
+    final var result =
+        get(UriComponentsBuilder.fromUri(endpoint()).queryParam("verb", verb).build().toUri());
+    assertThat(
+        ids(result), contains(statementId(4), statementId(3), statementId(2), statementId(1)));
+    lookup("statementId", UUID.fromString(statementId(5)), 200);
+    lookup("voidedStatementId", UUID.fromString(statementId(5)), 404);
+  }
+
+  @Test
+  void contextReferencesDoNotInheritFilters() throws Exception {
+    final var target = statement(1);
+    final var contextReference =
+        statement(2)
+            .withVerb(Verb.builder().id(URI.create("https://example.com/verbs/confirmed")).build())
+            .withContext(
+                Context.builder()
+                    .registration(registration)
+                    .statement(StatementReference.builder().id(target.getId()).build())
+                    .build());
+    store(target, contextReference);
+
+    assertThat(ids(get(combinedQuery(query()))), contains(statementId(1)));
+  }
+
+  @Test
+  void aRejectedPostBatchDoesNotVoidItsTarget() throws Exception {
+    final var target = statement(1);
+    store(target);
+    final var invalid =
+        statement(3)
+            .withVerb(
+                Verb.builder().id(URI.create("http://adlnet.gov/expapi/verbs/voided")).build());
+    final var request =
+        HttpRequest.newBuilder(endpoint())
+            .header("Content-Type", "application/json")
+            .POST(
+                HttpRequest.BodyPublishers.ofString(
+                    mapper.writeValueAsString(List.of(voiding(2, target.getId()), invalid))))
+            .build();
+    try (var client = HttpClient.newHttpClient()) {
+      final var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+      assertEquals(400, response.statusCode(), response.body());
+    }
+
+    lookup("statementId", target.getId(), 200);
+    lookup("voidedStatementId", target.getId(), 404);
+    lookup("statementId", UUID.fromString(statementId(2)), 404);
+  }
+
+  private Statement reference(int number, UUID target, URI verb) {
+    return statement(number)
+        .withActor(Agent.builder().mbox("mailto:reviewer@example.com").build())
+        .withVerb(Verb.builder().id(verb).build())
+        .withObject(StatementReference.builder().id(target).build())
+        .withContext(null);
+  }
+
+  private Statement voiding(int number, UUID target) {
+    return reference(number, target, URI.create("http://adlnet.gov/expapi/verbs/voided"));
+  }
+
+  private UUID write(String method, Statement statement) throws Exception {
+    final var uri =
+        method.equals("PUT")
+            ? UriComponentsBuilder.fromUri(endpoint())
+                .queryParam("statementId", statement.getId())
+                .build()
+                .toUri()
+            : endpoint();
+    final var request =
+        HttpRequest.newBuilder(uri)
+            .header("X-Experience-API-Version", "1.0.3")
+            .header("Content-Type", "application/json")
+            .method(
+                method, HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(statement)))
+            .build();
+    try (var client = HttpClient.newHttpClient()) {
+      final var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+      assertEquals(method.equals("PUT") ? 204 : 200, response.statusCode(), response.body());
+      assertTrue(response.headers().firstValue(CONSISTENT_THROUGH).isPresent());
+      return method.equals("PUT")
+          ? statement.getId()
+          : UUID.fromString(mapper.readTree(response.body()).get(0).asText());
+    }
+  }
+
+  private HttpResponse<String> lookup(String parameter, UUID id, int status) throws Exception {
+    final var uri =
+        UriComponentsBuilder.fromUri(endpoint()).queryParam(parameter, id).build().toUri();
+    try (var client = HttpClient.newHttpClient()) {
+      final var response =
+          client.send(
+              HttpRequest.newBuilder(uri).header("X-Experience-API-Version", "1.0.3").build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(status, response.statusCode(), response.body());
+      assertTrue(response.headers().firstValue(CONSISTENT_THROUGH).isPresent());
+      return response;
+    }
   }
 
   private URI endpoint() {

@@ -59,7 +59,7 @@ public class StatementService {
   }
 
   /**
-   * Get a single Statement.
+   * Gets a single statement that has not been voided, including voiding statements.
    *
    * @param statementId the id of the Statement to get
    * @return the statement with the given id or Optional#empty() no statement was found.
@@ -68,9 +68,17 @@ public class StatementService {
 
     log.info("get statement: {}", statementId);
 
-    // add custom logic here...
+    return repository.findByIdAndVoided(statementId, false).map(this::convertToStatement);
+  }
 
-    return repository.findById(statementId).map(e -> convertToStatement(e));
+  /**
+   * Gets a single voided statement without changing its stored document.
+   *
+   * @param statementId the ID of the voided statement
+   * @return the statement, or empty if it is missing or not voided
+   */
+  public Optional<Statement> getVoidedStatement(UUID statementId) {
+    return repository.findByIdAndVoided(statementId, true).map(this::convertToStatement);
   }
 
   /**
