@@ -25,6 +25,12 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <groupId>org.bouncycastle</groupId>
+      <artifactId>bcpkix-jdk18on</artifactId>
+      <version>1.87</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>dev.learning.xapi</groupId>
       <artifactId>xapi-model-spring-boot-starter</artifactId>
     </dependency>

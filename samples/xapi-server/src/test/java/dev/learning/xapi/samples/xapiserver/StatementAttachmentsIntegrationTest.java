@@ -26,24 +26,30 @@ import dev.learning.xapi.model.Verb;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.SecureDigestAlgorithm;
 import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyFactory;
+import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
-import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
-import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -65,6 +71,30 @@ class StatementAttachmentsIntegrationTest {
   private static final String BOUNDARY = "xapi-test-boundary";
   private static final byte[] BINARY = {0, 1, 13, 10, (byte) 0xff, (byte) 0x80, 42, 0, 13, 10};
   private static final HttpClient HTTP = HttpClient.newHttpClient();
+
+  private static KeyPair signingKeys;
+  private static X509Certificate signingCertificate;
+
+  @BeforeAll
+  static void generateSigningMaterial() throws Exception {
+    final var generator = KeyPairGenerator.getInstance("RSA");
+    generator.initialize(2048);
+    signingKeys = generator.generateKeyPair();
+    final var subject = new X500Name("CN=xAPI integration test");
+    final var now = Instant.now();
+    final var certificate =
+        new JcaX509v3CertificateBuilder(
+            subject,
+            BigInteger.ONE,
+            Date.from(now.minus(Duration.ofMinutes(1))),
+            Date.from(now.plus(Duration.ofDays(1))),
+            subject,
+            signingKeys.getPublic());
+    final var signer = new JcaContentSignerBuilder("SHA256withRSA").build(signingKeys.getPrivate());
+    signingCertificate =
+        new JcaX509CertificateConverter().getCertificate(certificate.build(signer));
+    signingCertificate.verify(signingKeys.getPublic());
+  }
 
   @LocalServerPort private int port;
 
@@ -623,11 +653,7 @@ class StatementAttachmentsIntegrationTest {
                     ? text.getBytes(StandardCharsets.UTF_8)
                     : mapper.writeValueAsBytes(payload));
     if (certificate) {
-      try (final var input = getClass().getResourceAsStream("/signatures/signing-cert.pem")) {
-        final var cert =
-            (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(input);
-        builder.header().x509Chain(List.of(cert)).add("cty", "application/json").and();
-      }
+      builder.header().x509Chain(List.of(signingCertificate)).add("cty", "application/json").and();
     }
     final SecureDigestAlgorithm<PrivateKey, ?> signingAlgorithm =
         switch (algorithm) {
@@ -638,16 +664,8 @@ class StatementAttachmentsIntegrationTest {
     return builder.signWith(key, signingAlgorithm).compact();
   }
 
-  private PrivateKey signingKey() throws Exception {
-    try (final var input = getClass().getResourceAsStream("/signatures/signing-key.pem")) {
-      final var pem =
-          new String(input.readAllBytes(), StandardCharsets.US_ASCII)
-              .replace("-----BEGIN PRIVATE KEY-----", "")
-              .replace("-----END PRIVATE KEY-----", "")
-              .replaceAll("\\s", "");
-      return KeyFactory.getInstance("RSA")
-          .generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)));
-    }
+  private PrivateKey signingKey() {
+    return signingKeys.getPrivate();
   }
 
   private Part part(Attachment attachment) {
