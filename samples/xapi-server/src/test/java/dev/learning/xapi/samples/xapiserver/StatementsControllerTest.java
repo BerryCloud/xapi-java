@@ -64,8 +64,12 @@ class StatementControllerTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"text/plain", "multipart/form-data; boundary=example"})
-  void rejectsUnsupportedStatementMediaTypesWithBadRequest(String contentType) throws Exception {
+  void whenPostingUnsupportedStatementMediaTypeThenStatusIsBadRequest(String contentType)
+      throws Exception {
+    // When Posting An Unsupported Statement Media Type
     mvc.perform(post("/xapi/statements").contentType(contentType).content(VALID_STATEMENT))
+
+        // Then Status Is Bad Request
         .andExpect(status().isBadRequest());
     verifyNoInteractions(statementService);
   }
