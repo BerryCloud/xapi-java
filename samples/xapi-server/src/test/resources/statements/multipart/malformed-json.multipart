@@ -1,0 +1,17 @@
+--xapi-test-boundary
+Content-Type: application/json
+
+{broken}
+--xapi-test-boundary
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+X-Experience-API-Hash: 002181772557536c1c572b02ba363533751463530ebc7590337c547ae3af4162
+
+valid attachment
+--xapi-test-boundary
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+X-Experience-API-Hash: 6d34d70facf9adac10f7d7bc06da1800b48083c907a95508e63dfeedc02566b1
+
+another attachment
+--xapi-test-boundary--

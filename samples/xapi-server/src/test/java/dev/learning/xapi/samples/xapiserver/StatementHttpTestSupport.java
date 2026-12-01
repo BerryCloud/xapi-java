@@ -4,18 +4,14 @@
 
 package dev.learning.xapi.samples.xapiserver;
 
+import static dev.learning.xapi.samples.xapiserver.StatementFixtures.statement;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.learning.xapi.client.XapiClient;
-import dev.learning.xapi.model.Activity;
-import dev.learning.xapi.model.Agent;
 import dev.learning.xapi.model.Attachment;
-import dev.learning.xapi.model.Context;
-import dev.learning.xapi.model.Group;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementReference;
 import dev.learning.xapi.model.SubStatement;
@@ -26,32 +22,27 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
-import org.springframework.web.reactive.function.client.WebClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** Shared HTTP fixtures and byte-preserving multipart transport for statement integration tests. */
+/** HTTP transport and persistence checks shared by statement integration tests. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 abstract class StatementHttpTestSupport {
 
   static final String BOUNDARY = "xapi-test-boundary";
-  static final byte[] BINARY = {0, 1, 13, 10, (byte) 0xff, (byte) 0x80, 42, 0, 13, 10};
   private static final HttpClient HTTP = HttpClient.newHttpClient();
 
   @LocalServerPort private int port;
@@ -62,98 +53,6 @@ abstract class StatementHttpTestSupport {
 
   @Autowired private StatementRepository statements;
   @Autowired private AttachmentRepository attachments;
-
-  static Statement statement() {
-    return Statement.builder()
-        .id(UUID.randomUUID())
-        .agentActor(actor -> actor.name("Learner").mbox("mailto:learner@example.com"))
-        .verb(Verb.ATTEMPTED)
-        .activityObject(activity -> activity.id("https://example.com/activity"))
-        .build();
-  }
-
-  static Attachment attachment(byte[] bytes) {
-    return Attachment.builder()
-        .usageType(URI.create("https://example.com/attachment"))
-        .addDisplay(Locale.ENGLISH, "Binary content")
-        .contentType("application/octet-stream")
-        .length(bytes.length)
-        .content(bytes)
-        .build();
-  }
-
-  static Attachment uniqueAttachment() {
-    return attachment(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
-  }
-
-  static Statement withAttachments(Attachment... values) {
-    return statement().withAttachments(List.of(values));
-  }
-
-  static Statement withNestedAttachment(Attachment value) {
-    final var outer = statement();
-    return outer.withObject(
-        SubStatement.builder()
-            .actor(outer.getActor())
-            .verb(outer.getVerb())
-            .object((Activity) outer.getObject())
-            .attachments(List.of(value))
-            .build());
-  }
-
-  static Attachment remoteAttachment() {
-    return Attachment.builder()
-        .usageType(URI.create("https://example.com/file"))
-        .addDisplay(Locale.ENGLISH, "Remote attachment")
-        .contentType("text/plain")
-        .length(123)
-        .sha2("a".repeat(64))
-        .fileUrl(URI.create("https://example.invalid/attachment"))
-        .build();
-  }
-
-  static Attachment withLength(Attachment original, int length) {
-    return Attachment.builder()
-        .usageType(original.getUsageType())
-        .display(original.getDisplay())
-        .contentType(original.getContentType())
-        .sha2(original.getSha2())
-        .length(length)
-        .build();
-  }
-
-  static byte[] allOctets() {
-    final var bytes = new byte[32771];
-    for (int i = 0; i < bytes.length; i++) {
-      bytes[i] = (byte) i;
-    }
-    return bytes;
-  }
-
-  static Attachment sha2Attachment(byte[] bytes, String algorithm) throws Exception {
-    return Attachment.builder()
-        .usageType(URI.create("https://example.com/attachment"))
-        .addDisplay(Locale.ENGLISH, "SHA-2 attachment")
-        .contentType("application/octet-stream")
-        .length(bytes.length)
-        .sha2(HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(bytes)))
-        .fileUrl(URI.create("https://example.invalid/data"))
-        .build();
-  }
-
-  static Statement groupStatement(boolean reversed) {
-    final var first =
-        Agent.builder()
-            .name("First")
-            .mbox(reversed ? "mailto:first@EXAMPLE.COM" : "mailto:first@example.com")
-            .build();
-    final var second = Agent.builder().name("Second").mbox("mailto:second@example.com").build();
-    return statement()
-        .withActor(
-            Group.builder()
-                .member(reversed ? List.of(second, first) : List.of(first, second))
-                .build());
-  }
 
   Counts counts() {
     return new Counts(statements.count(), attachments.count());
@@ -175,48 +74,6 @@ abstract class StatementHttpTestSupport {
     assertThat(postJson(voiding).statusCode(), is(200));
   }
 
-  Statement[] storePageStatements(UUID registration) throws Exception {
-    final var values =
-        Stream.generate(
-                () ->
-                    withAttachments(attachment(BINARY))
-                        .withContext(Context.builder().registration(registration).build()))
-            .limit(3)
-            .toArray(Statement[]::new);
-    store(values);
-    return values;
-  }
-
-  static Statement[] registered(UUID registration, Statement... values) {
-    final var context = Context.builder().registration(registration).build();
-    return Arrays.stream(values).map(value -> value.withContext(context)).toArray(Statement[]::new);
-  }
-
-  String pageQuery(UUID registration) {
-    return "?registration=" + registration + "&limit=1&ascending=true&attachments=true";
-  }
-
-  List<Received> readPages(String next) throws Exception {
-    final var pages = new ArrayList<Received>();
-    do {
-      assertTrue(pages.size() < 10, "The more link did not reach a final page");
-      final var page = getMultipart(next);
-      pages.add(page);
-      next = page.json().path("more").asText();
-    } while (!next.isEmpty());
-    return pages;
-  }
-
-  static List<String> pageIds(List<Received> pages) {
-    return pages.stream()
-        .map(page -> page.json().path("statements").get(0).path("id").asText())
-        .toList();
-  }
-
-  static String[] statementIds(Statement... values) {
-    return Arrays.stream(values).map(value -> value.getId().toString()).toArray(String[]::new);
-  }
-
   HttpResponse<byte[]> upload(String method, Statement value) throws Exception {
     return send(
         method,
@@ -227,6 +84,12 @@ abstract class StatementHttpTestSupport {
 
   HttpResponse<byte[]> postMultipart(byte[] body) throws Exception {
     return send("POST", "", body, multipartType());
+  }
+
+  HttpResponse<byte[]> postFixture(String name) throws Exception {
+    try (final var input = new ClassPathResource("statements/multipart/" + name).getInputStream()) {
+      return postMultipart(input.readAllBytes());
+    }
   }
 
   HttpResponse<byte[]> postJson(Object body) throws Exception {
@@ -303,15 +166,6 @@ abstract class StatementHttpTestSupport {
     return output.toByteArray();
   }
 
-  static byte[] malformedJsonBody() {
-    return ("--"
-            + BOUNDARY
-            + "\r\nContent-Type: application/json\r\n\r\n{broken}\r\n--"
-            + BOUNDARY
-            + "--\r\n")
-        .getBytes(StandardCharsets.US_ASCII);
-  }
-
   static Part part(Attachment value) {
     return new Part(
         "Content-Type: "
@@ -320,16 +174,6 @@ abstract class StatementHttpTestSupport {
             + value.getSha2()
             + "\r\n",
         value.getContent());
-  }
-
-  static byte[] replace(byte[] bytes, String original, String replacement) {
-    return new String(bytes, StandardCharsets.ISO_8859_1)
-        .replace(original, replacement)
-        .getBytes(StandardCharsets.ISO_8859_1);
-  }
-
-  XapiClient client() {
-    return new XapiClient(WebClient.builder().baseUrl(base() + "/xapi"));
   }
 
   private static Stream<Attachment> references(Statement value) {
@@ -357,7 +201,7 @@ abstract class StatementHttpTestSupport {
     return "multipart/mixed; boundary=\"" + BOUNDARY + "\"";
   }
 
-  private String base() {
+  String base() {
     return "http://localhost:" + port;
   }
 
@@ -365,22 +209,5 @@ abstract class StatementHttpTestSupport {
 
   record Received(JsonNode json, List<Part> parts) {}
 
-  record Part(String headers, byte[] bytes) {
-    Part withoutHeader(String name) {
-      return new Part(
-          headers
-              .lines()
-              .filter(line -> !line.regionMatches(true, 0, name + ":", 0, name.length() + 1))
-              .collect(Collectors.joining("\r\n", "", "\r\n")),
-          bytes);
-    }
-
-    Part withHeader(String name, String value) {
-      return withoutHeader(name).addHeader(name, value);
-    }
-
-    Part addHeader(String name, String value) {
-      return new Part(headers + name + ": " + value + "\r\n", bytes);
-    }
-  }
+  record Part(String headers, byte[] bytes) {}
 }

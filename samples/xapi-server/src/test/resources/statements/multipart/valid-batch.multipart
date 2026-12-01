@@ -1,0 +1,66 @@
+--xapi-test-boundary
+Content-Type: application/json
+
+[
+  {
+    "id": "1d40a699-5f22-4f87-901c-66bc28d0cab0",
+    "actor": {
+      "name": "Learner",
+      "mbox": "mailto:learner@example.com"
+    },
+    "verb": {
+      "id": "http://adlnet.gov/expapi/verbs/attempted"
+    },
+    "object": {
+      "id": "https://example.com/activity"
+    },
+    "attachments": [
+      {
+        "usageType": "https://example.com/attachment",
+        "display": {
+          "en": "Binary content"
+        },
+        "contentType": "application/octet-stream",
+        "length": 13,
+        "sha2": "70209fd103bd77f373e94c399076096e78bd927286101df37876e22f47f64a4b"
+      }
+    ]
+  },
+  {
+    "id": "1d40a699-5f22-4f87-901c-66bc28d0cab1",
+    "actor": {
+      "name": "Learner",
+      "mbox": "mailto:learner@example.com"
+    },
+    "verb": {
+      "id": "http://adlnet.gov/expapi/verbs/attempted"
+    },
+    "object": {
+      "id": "https://example.com/activity"
+    },
+    "attachments": [
+      {
+        "usageType": "https://example.com/attachment",
+        "display": {
+          "en": "Binary content"
+        },
+        "contentType": "application/octet-stream",
+        "length": 14,
+        "sha2": "8c0b46145b24b32cf370f4d0686bcd3b64fcc009f8773181ffa0fdbcb2eb9242"
+      }
+    ]
+  }
+]
+--xapi-test-boundary
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+X-Experience-API-Hash: 70209fd103bd77f373e94c399076096e78bd927286101df37876e22f47f64a4b
+
+control first
+--xapi-test-boundary
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+X-Experience-API-Hash: 8c0b46145b24b32cf370f4d0686bcd3b64fcc009f8773181ffa0fdbcb2eb9242
+
+control second
+--xapi-test-boundary--

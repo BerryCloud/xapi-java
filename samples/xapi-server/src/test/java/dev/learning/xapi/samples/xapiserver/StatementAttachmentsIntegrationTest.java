@@ -4,6 +4,12 @@
 
 package dev.learning.xapi.samples.xapiserver;
 
+import static dev.learning.xapi.samples.xapiserver.StatementFixtures.BINARY;
+import static dev.learning.xapi.samples.xapiserver.StatementFixtures.attachment;
+import static dev.learning.xapi.samples.xapiserver.StatementFixtures.statement;
+import static dev.learning.xapi.samples.xapiserver.StatementFixtures.uniqueAttachment;
+import static dev.learning.xapi.samples.xapiserver.StatementFixtures.withAttachments;
+import static dev.learning.xapi.samples.xapiserver.StatementFixtures.withNestedAttachment;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
@@ -13,20 +19,35 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.learning.xapi.model.Attachment;
+import dev.learning.xapi.model.Context;
+import dev.learning.xapi.model.Statement;
+import java.net.URI;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
-import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class StatementAttachmentsIntegrationTest extends StatementHttpTestSupport {
+
+  @Test
+  void whenMultipartFixtureIsValidThenTheBatchIsAccepted() throws Exception {
+    // When Posting The Valid Control Request
+    final var response = postFixture("valid-batch.multipart");
+
+    // Then The Batch Is Accepted
+    assertThat(response.statusCode(), is(200));
+  }
 
   @ParameterizedTest
   @ValueSource(strings = {"POST", "PUT"})
@@ -109,9 +130,15 @@ class StatementAttachmentsIntegrationTest extends StatementHttpTestSupport {
     final var bytes = allOctets();
     final var attachment = sha2Attachment(bytes, algorithm);
     final var part =
-        new Part(part(attachment).headers(), bytes)
-            .withHeader("Content-Length", Integer.toString(bytes.length))
-            .withHeader("Content-Location", attachment.getFileUrl().toString());
+        new Part(
+            part(attachment).headers()
+                + "Content-Length: "
+                + bytes.length
+                + "\r\n"
+                + "Content-Location: "
+                + attachment.getFileUrl()
+                + "\r\n",
+            bytes);
 
     // When Uploading Matching Attachment Metadata And Headers
     final var response = postMultipart(multipartBody(withAttachments(attachment), part));
@@ -355,146 +382,31 @@ class StatementAttachmentsIntegrationTest extends StatementHttpTestSupport {
         startsWith("application/json"));
   }
 
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("invalidPartHeaders")
-  void whenPartHeadersAreInvalidThenTheEntireBatchIsRejected(
-      String description, UnaryOperator<Part> change) throws Exception {
-    final var attachment = uniqueAttachment();
-    final var body =
-        multipartBody(
-            List.of(statement(), withAttachments(attachment)), change.apply(part(attachment)));
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "missing-hash.multipart",
+        "wrong-hash.multipart",
+        "missing-encoding.multipart",
+        "wrong-encoding.multipart",
+        "wrong-content-type.multipart",
+        "wrong-content-length.multipart",
+        "repeated-hash.multipart",
+        "length-mismatch.multipart",
+        "digest-mismatch.multipart",
+        "unreferenced-part.multipart",
+        "missing-bytes.multipart",
+        "invalid-statement.multipart",
+        "duplicate-ids.multipart",
+        "truncated.multipart",
+        "malformed-json.multipart",
+        "non-json-first-part.multipart"
+      })
+  void whenMultipartIsInvalidThenTheEntireBatchIsRejected(String fixture) throws Exception {
     final var before = counts();
 
-    // When Posting Invalid Attachment Headers
-    final var response = postMultipart(body);
-
-    // Then Neither Statements Nor Bytes Are Stored
-    assertThat(response.statusCode(), is(400));
-    assertThat(counts(), is(before));
-  }
-
-  @Test
-  void whenDeclaredLengthDiffersFromBytesThenTheEntireBatchIsRejected() throws Exception {
-    final var attachment = uniqueAttachment();
-    final var invalid = withAttachments(withLength(attachment, attachment.getLength() + 1));
-    final var body = multipartBody(List.of(statement(), invalid), part(attachment));
-    final var before = counts();
-
-    // When Posting Incorrect Attachment Length Metadata
-    final var response = postMultipart(body);
-
-    // Then Neither Statements Nor Bytes Are Stored
-    assertThat(response.statusCode(), is(400));
-    assertThat(counts(), is(before));
-  }
-
-  @Test
-  void whenPartDigestDiffersFromBytesThenTheEntireBatchIsRejected() throws Exception {
-    final var attachment = uniqueAttachment();
-    final var bytes = attachment.getContent();
-    bytes[0] ^= 1;
-    final var body =
-        multipartBody(
-            List.of(statement(), withAttachments(attachment)),
-            new Part(part(attachment).headers(), bytes));
-    final var before = counts();
-
-    // When Posting Altered Bytes With The Original Digest And Length
-    final var response = postMultipart(body);
-
-    // Then Neither Statements Nor Bytes Are Stored
-    assertThat(response.statusCode(), is(400));
-    assertThat(counts(), is(before));
-  }
-
-  @Test
-  void whenPartIsUnreferencedThenTheEntireBatchIsRejected() throws Exception {
-    final var body = multipartBody(List.of(statement(), statement()), part(uniqueAttachment()));
-    final var before = counts();
-
-    // When Posting An Unreferenced Binary Part
-    final var response = postMultipart(body);
-
-    // Then Neither Statements Nor Bytes Are Stored
-    assertThat(response.statusCode(), is(400));
-    assertThat(counts(), is(before));
-  }
-
-  @Test
-  void whenAttachmentBytesAreMissingThenTheEntireBatchIsRejected() throws Exception {
-    final var body = multipartBody(List.of(statement(), withAttachments(uniqueAttachment())));
-    final var before = counts();
-
-    // When Posting Metadata Without Required Attachment Bytes
-    final var response = postMultipart(body);
-
-    // Then Neither Statements Nor Bytes Are Stored
-    assertThat(response.statusCode(), is(400));
-    assertThat(counts(), is(before));
-  }
-
-  @Test
-  void whenStatementIsInvalidThenTheEntireBatchIsRejected() throws Exception {
-    final var body = multipart(statement(), withAttachments(uniqueAttachment()).withActor(null));
-    final var before = counts();
-
-    // When Posting A Batch Containing An Invalid Statement
-    final var response = postMultipart(body);
-
-    // Then Neither Statements Nor Bytes Are Stored
-    assertThat(response.statusCode(), is(400));
-    assertThat(counts(), is(before));
-  }
-
-  @Test
-  void whenIdsAreDuplicatedThenTheEntireBatchIsRejected() throws Exception {
-    final var statement = withAttachments(uniqueAttachment());
-    final var body = multipart(statement, statement);
-    final var before = counts();
-
-    // When Posting Duplicate Statement IDs
-    final var response = postMultipart(body);
-
-    // Then Neither Statements Nor Bytes Are Stored
-    assertThat(response.statusCode(), is(400));
-    assertThat(counts(), is(before));
-  }
-
-  @Test
-  void whenMultipartBodyIsTruncatedThenNothingIsStored() throws Exception {
-    final var body = multipart(statement(), withAttachments(uniqueAttachment()));
-    final var truncated = Arrays.copyOf(body, body.length - BOUNDARY.length() - 8);
-    final var before = counts();
-
-    // When Posting A Truncated Multipart Body
-    final var response = postMultipart(truncated);
-
-    // Then Neither Statements Nor Bytes Are Stored
-    assertThat(response.statusCode(), is(400));
-    assertThat(counts(), is(before));
-  }
-
-  @Test
-  void whenFirstPartHasMalformedJsonThenNothingIsStored() throws Exception {
-    final var body = malformedJsonBody();
-    final var before = counts();
-
-    // When Posting Malformed JSON In The First Part
-    final var response = postMultipart(body);
-
-    // Then Neither Statements Nor Bytes Are Stored
-    assertThat(response.statusCode(), is(400));
-    assertThat(counts(), is(before));
-  }
-
-  @Test
-  void whenFirstPartIsNotJsonThenNothingIsStored() throws Exception {
-    final var body =
-        replace(multipart(withAttachments(uniqueAttachment())), "application/json", "text/plain");
-    final var before = counts();
-
-    // When Posting A First Part With The Wrong Content Type
-    final var response = postMultipart(body);
+    // When Posting An Invalid Multipart Request
+    final var response = postFixture(fixture);
 
     // Then Neither Statements Nor Bytes Are Stored
     assertThat(response.statusCode(), is(400));
@@ -514,20 +426,75 @@ class StatementAttachmentsIntegrationTest extends StatementHttpTestSupport {
     assertThat(counts(), is(before));
   }
 
-  private static Stream<Arguments> invalidPartHeaders() {
-    return Stream.of(
-        invalidPart("missing hash", part -> part.withoutHeader("X-Experience-API-Hash")),
-        invalidPart("wrong hash", part -> part.withHeader("X-Experience-API-Hash", "0".repeat(64))),
-        invalidPart("missing encoding", part -> part.withoutHeader("Content-Transfer-Encoding")),
-        invalidPart(
-            "wrong encoding", part -> part.withHeader("Content-Transfer-Encoding", "base64")),
-        invalidPart("wrong content type", part -> part.withHeader("Content-Type", "text/plain")),
-        invalidPart("wrong content length", part -> part.withHeader("Content-Length", "1")),
-        invalidPart(
-            "repeated hash", part -> part.addHeader("X-Experience-API-Hash", "0".repeat(64))));
+  private static Attachment remoteAttachment() {
+    return Attachment.builder()
+        .usageType(URI.create("https://example.com/file"))
+        .addDisplay(Locale.ENGLISH, "Remote attachment")
+        .contentType("text/plain")
+        .length(123)
+        .sha2("a".repeat(64))
+        .fileUrl(URI.create("https://example.invalid/attachment"))
+        .build();
   }
 
-  private static Arguments invalidPart(String description, UnaryOperator<Part> change) {
-    return Arguments.of(description, change);
+  private static byte[] allOctets() {
+    final var bytes = new byte[32771];
+    for (int i = 0; i < bytes.length; i++) {
+      bytes[i] = (byte) i;
+    }
+    return bytes;
+  }
+
+  private static Attachment sha2Attachment(byte[] bytes, String algorithm) throws Exception {
+    return Attachment.builder()
+        .usageType(URI.create("https://example.com/attachment"))
+        .addDisplay(Locale.ENGLISH, "SHA-2 attachment")
+        .contentType("application/octet-stream")
+        .length(bytes.length)
+        .sha2(HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(bytes)))
+        .fileUrl(URI.create("https://example.invalid/data"))
+        .build();
+  }
+
+  private Statement[] storePageStatements(UUID registration) throws Exception {
+    final var values =
+        Stream.generate(
+                () ->
+                    withAttachments(attachment(BINARY))
+                        .withContext(Context.builder().registration(registration).build()))
+            .limit(3)
+            .toArray(Statement[]::new);
+    store(values);
+    return values;
+  }
+
+  private static Statement[] registered(UUID registration, Statement... values) {
+    final var context = Context.builder().registration(registration).build();
+    return Arrays.stream(values).map(value -> value.withContext(context)).toArray(Statement[]::new);
+  }
+
+  private String pageQuery(UUID registration) {
+    return "?registration=" + registration + "&limit=1&ascending=true&attachments=true";
+  }
+
+  private List<Received> readPages(String next) throws Exception {
+    final var pages = new ArrayList<Received>();
+    do {
+      assertTrue(pages.size() < 10, "The more link did not reach a final page");
+      final var page = getMultipart(next);
+      pages.add(page);
+      next = page.json().path("more").asText();
+    } while (!next.isEmpty());
+    return pages;
+  }
+
+  private static List<String> pageIds(List<Received> pages) {
+    return pages.stream()
+        .map(page -> page.json().path("statements").get(0).path("id").asText())
+        .toList();
+  }
+
+  private static String[] statementIds(Statement... values) {
+    return Arrays.stream(values).map(value -> value.getId().toString()).toArray(String[]::new);
   }
 }
