@@ -6,16 +6,20 @@ package dev.learning.xapi.samples.xapiserver;
 
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementResult;
+import java.math.BigInteger;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.StreamSupport;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort.Direction;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -28,6 +32,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 @Service
 public class StatementService {
+
+  private static final int MAX_PAGE_SIZE = 10;
 
   private final Logger log = LoggerFactory.getLogger(StatementService.class);
 
@@ -68,23 +74,39 @@ public class StatementService {
   }
 
   /**
-   * Get multiple Statements.
+   * Gets one page of statements matching the query.
    *
-   * @return populated StatementResults
+   * @param query the filters, ordering and continuation position
+   * @param moreLink constructs the URL for the next page
+   * @return the result page
    */
-  public StatementResult getStatements() {
-
-    log.info("get statements");
-
-    // add custom logic here...
-
-    final var statements =
-        StreamSupport.stream(repository.findAll().spliterator(), false)
-            .limit(10)
-            .map(e -> convertToStatement(e))
-            .toList();
-
-    return StatementResult.builder().statements(statements).more(URI.create("")).build();
+  public StatementResult getStatements(
+      StatementQuery query, Function<StatementQuery.Cursor, URI> moreLink) {
+    final int pageSize =
+        query.limit().signum() == 0
+            ? MAX_PAGE_SIZE
+            : query.limit().min(BigInteger.valueOf(MAX_PAGE_SIZE)).intValueExact();
+    final var cursor = query.cursor();
+    final var direction = query.ascending() ? Direction.ASC : Direction.DESC;
+    final var rows =
+        repository.findMatchingPage(
+            query.agent() == null ? null : StatementAgentIdentity.key(query.agent()),
+            Objects.toString(query.verb(), null),
+            Objects.toString(query.activity(), null),
+            query.registration(),
+            query.since(),
+            query.until(),
+            query.ascending(),
+            cursor == null ? null : cursor.stored(),
+            cursor == null ? null : cursor.id(),
+            PageRequest.of(0, pageSize + 1, direction, "stored", "id"));
+    URI more = URI.create("");
+    if (rows.size() > pageSize) {
+      final var last = rows.get(pageSize - 1);
+      more = moreLink.apply(new StatementQuery.Cursor(last.getStored(), last.getId()));
+    }
+    final var statements = rows.stream().limit(pageSize).map(this::convertToStatement).toList();
+    return StatementResult.builder().statements(statements).more(more).build();
   }
 
   /**
@@ -100,11 +122,7 @@ public class StatementService {
     // add custom logic here...
 
     consistency.write(
-        stored ->
-            repository.save(
-                new StatementEntity(
-                    statementId,
-                    mapper.valueToTree(statement.withId(statementId).withStored(stored)))));
+        stored -> repository.save(toEntity(statement.withId(statementId).withStored(stored))));
   }
 
   /**
@@ -125,13 +143,14 @@ public class StatementService {
             processedStatements.add(statement.withId(id).withStored(stored));
           }
 
-          repository.saveAll(
-              processedStatements.stream()
-                  .map(s -> new StatementEntity(s.getId(), mapper.valueToTree(s)))
-                  .toList());
+          repository.saveAll(processedStatements.stream().map(this::toEntity).toList());
 
           return processedStatements.stream().map(s -> s.getId()).toList();
         });
+  }
+
+  private StatementEntity toEntity(Statement statement) {
+    return new StatementEntity(statement, mapper.valueToTree(statement));
   }
 
   private Statement convertToStatement(StatementEntity statementEntity) {
