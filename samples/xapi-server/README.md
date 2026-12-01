@@ -107,6 +107,11 @@ return 400. The multipart parser accepts at most 100 parts, 10 KiB of headers pe
 part and 64 MiB per request. The complete batch is validated before statements
 or bytes are written; both are committed in one database transaction.
 
+Attachment writes use H2's atomic `MERGE` by digest, so concurrent uploads sharing
+a new attachment can both commit. Digests are written in a consistent order to
+avoid conflicting lock orders across batches. Another database requires an
+equivalent atomic upsert in the statement transaction.
+
 Add `attachments=true` to ordinary or voided ID lookup or list requests to get
 `multipart/mixed`. Its first part contains the JSON statement or StatementResult,
 including the `more` link. Later parts include stored bytes once per digest.

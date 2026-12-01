@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -75,17 +76,13 @@ class StatementAttachments {
   }
 
   void save(List<Statement> statements) {
-    final Map<String, Attachment> contents = new LinkedHashMap<>();
+    // Acquire shared digest row locks in a consistent order across statement batches.
+    final Map<String, Attachment> contents = new TreeMap<>();
     statements.stream()
         .flatMap(StatementAttachments::references)
         .filter(Attachment::hasContent)
         .forEach(attachment -> contents.putIfAbsent(key(attachment), attachment));
-    contents.forEach(
-        (hash, attachment) -> {
-          if (!repository.existsById(hash)) {
-            repository.save(new AttachmentEntity(hash, attachment.getContent()));
-          }
-        });
+    contents.forEach((hash, attachment) -> repository.upsert(hash, attachment.getContent()));
   }
 
   StatementMultipart.Body response(Object json) {

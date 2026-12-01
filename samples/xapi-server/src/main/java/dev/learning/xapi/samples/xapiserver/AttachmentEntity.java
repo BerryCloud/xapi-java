@@ -25,9 +25,4 @@ class AttachmentEntity {
   @Lob
   @Column(nullable = false)
   private byte[] content;
-
-  AttachmentEntity(String sha2, byte[] content) {
-    this.sha2 = sha2;
-    this.content = content.clone();
-  }
 }
