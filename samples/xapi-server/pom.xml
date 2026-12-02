@@ -11,6 +11,26 @@
   <description>Basic xAPI Statement and State Resource implementation</description>
   <dependencies>
     <dependency>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>jetty-http</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-impl</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>dev.learning.xapi</groupId>
+      <artifactId>xapi-client</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.bouncycastle</groupId>
+      <artifactId>bcpkix-jdk18on</artifactId>
+      <version>1.87</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>dev.learning.xapi</groupId>
       <artifactId>xapi-model-spring-boot-starter</artifactId>
     </dependency>

@@ -4,6 +4,8 @@
 
 package dev.learning.xapi.samples.xapiserver;
 
+import org.springframework.boot.http.converter.autoconfigure.ServerHttpMessageConvertersCustomizer;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -11,6 +13,11 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 /** Registers request validation for the sample LRS. */
 @Configuration(proxyBeanMethods = false)
 public class WebMvcConfiguration implements WebMvcConfigurer {
+
+  @Bean
+  ServerHttpMessageConvertersCustomizer statementMultipartConverter(StatementMultipart multipart) {
+    return builder -> builder.addCustomConverter(multipart);
+  }
 
   @Override
   public void addInterceptors(InterceptorRegistry registry) {

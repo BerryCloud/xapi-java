@@ -60,6 +60,19 @@ class StatementControllerTest {
   @Autowired private MockMvc mvc;
 
   @MockitoBean private StatementService statementService;
+  @MockitoBean private StatementAttachments statementAttachments;
+
+  @ParameterizedTest
+  @ValueSource(strings = {"text/plain", "multipart/form-data; boundary=example"})
+  void whenPostingUnsupportedStatementMediaTypeThenStatusIsBadRequest(String contentType)
+      throws Exception {
+    // When Posting An Unsupported Statement Media Type
+    mvc.perform(post("/xapi/statements").contentType(contentType).content(VALID_STATEMENT))
+
+        // Then Status Is Bad Request
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(statementService);
+  }
 
   @Test
   void whenPuttingStatementThenStatusIsNoContent() throws Exception {

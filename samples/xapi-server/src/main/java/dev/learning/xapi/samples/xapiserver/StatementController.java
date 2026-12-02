@@ -6,7 +6,6 @@ package dev.learning.xapi.samples.xapiserver;
 
 import dev.learning.xapi.model.Actor;
 import dev.learning.xapi.model.Statement;
-import dev.learning.xapi.model.StatementResult;
 import dev.learning.xapi.model.validation.constraints.HasScheme;
 import dev.learning.xapi.model.validation.constraints.Statements;
 import dev.learning.xapi.model.validation.constraints.ValidActor;
@@ -53,28 +52,35 @@ public class StatementController {
   Logger log = LoggerFactory.getLogger(StatementController.class);
 
   private final StatementService statementService;
+  private final StatementAttachments statementAttachments;
 
   /**
    * Constructor for StatementController.
    *
    * @param statementService the statement service
+   * @param statementAttachments the attachment response builder
    */
-  public StatementController(StatementService statementService) {
+  public StatementController(
+      StatementService statementService, StatementAttachments statementAttachments) {
 
     this.statementService = statementService;
+    this.statementAttachments = statementAttachments;
   }
 
   /**
    * Gets a single voided statement.
    *
    * @param voidedStatementId the id of the voided statement
+   * @param attachments whether to include binary attachments
    * @return the statement, or 404 if missing or not voided
    */
   @GetMapping(params = {"voidedStatementId", "!statementId"})
-  public ResponseEntity<Statement> getVoidedStatement(@RequestParam UUID voidedStatementId) {
+  public ResponseEntity<?> getVoidedStatement(
+      @RequestParam UUID voidedStatementId,
+      @RequestParam(defaultValue = "false") boolean attachments) {
     return statementService
         .getVoidedStatement(voidedStatementId)
-        .map(ResponseEntity::ok)
+        .map(statement -> response(statement, attachments))
         .orElseGet(() -> ResponseEntity.notFound().build());
   }
 
@@ -82,19 +88,24 @@ public class StatementController {
    * Get a single Statement.
    *
    * @param statementId the id of the statement to get.
+   * @param attachments whether to include binary attachments
    * @return the ResponseEntity
    * @see <a href=
    *     "https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Communication.md#213-get-statements">GET
    *     Statements</a>
    */
   @GetMapping(params = "statementId")
-  public ResponseEntity<Statement> getStatement(@RequestParam(required = true) UUID statementId) {
+  public ResponseEntity<?> getStatement(
+      @RequestParam(required = true) UUID statementId,
+      @RequestParam(defaultValue = "false") boolean attachments) {
 
     log.debug("GET statement");
 
     final var statement = statementService.getStatement(statementId);
 
-    return statement.map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
+    return statement
+        .map(value -> response(value, attachments))
+        .orElseGet(() -> ResponseEntity.notFound().build());
   }
 
   /**
@@ -109,6 +120,7 @@ public class StatementController {
    * @param limit the requested page size, or zero for the server maximum
    * @param ascending whether to return the oldest statements first
    * @param cursor the continuation position from a previous page
+   * @param attachments whether to include binary attachments
    * @param request the request whose parameters are carried forward
    * @return the result page
    * @see <a href=
@@ -116,7 +128,7 @@ public class StatementController {
    *     Statements</a>
    */
   @GetMapping(params = {"!statementId", "!voidedStatementId"})
-  public ResponseEntity<StatementResult> getStatements(
+  public ResponseEntity<?> getStatements(
       @Valid @ValidActor @RequestParam(required = false) Actor agent,
       @HasScheme @RequestParam(required = false) URI verb,
       @HasScheme @RequestParam(required = false) URI activity,
@@ -126,6 +138,7 @@ public class StatementController {
       @Pattern(regexp = "[0-9]+") @RequestParam(defaultValue = "0") String limit,
       @RequestParam(defaultValue = "false") boolean ascending,
       @RequestParam(required = false) StatementQuery.Cursor cursor,
+      @RequestParam(defaultValue = "false") boolean attachments,
       HttpServletRequest request) {
 
     log.debug("GET statements");
@@ -141,8 +154,16 @@ public class StatementController {
             new BigInteger(limit),
             ascending,
             cursor);
-    return ResponseEntity.ok(
-        statementService.getStatements(query, next -> moreLink(request, next)));
+    return response(
+        statementService.getStatements(query, next -> moreLink(request, next)), attachments);
+  }
+
+  private ResponseEntity<?> response(Object value, boolean attachments) {
+    return attachments
+        ? ResponseEntity.ok()
+            .contentType(org.springframework.http.MediaType.MULTIPART_MIXED)
+            .body(statementAttachments.response(value))
+        : ResponseEntity.ok(value);
   }
 
   private URI moreLink(HttpServletRequest request, StatementQuery.Cursor cursor) {
@@ -173,7 +194,7 @@ public class StatementController {
    */
   @PutMapping(
       params = {"statementId"},
-      consumes = {"application/json"})
+      consumes = {"application/json", "multipart/mixed"})
   public ResponseEntity<Void> putStatement(
       @RequestParam(required = true) UUID statementId, @Valid @RequestBody Statement statement) {
 
@@ -193,7 +214,7 @@ public class StatementController {
    *     "https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Communication.md#212-post-statements">POST
    *     statements</a>
    */
-  @PostMapping(consumes = {"application/json"})
+  @PostMapping(consumes = {"application/json", "multipart/mixed"})
   public ResponseEntity<Collection<UUID>> postStatements(
       @RequestBody @Statements List<@Valid Statement> statements) {
 
