@@ -226,18 +226,24 @@ Custom Jackson modules ensure strict xAPI compliance:
 
 #### Test Structure
 
+Use Given–When–Then in the test body and in the test name or `@DisplayName`. Given describes relevant existing state, When describes the action, and Then describes the expected result. If the scenario has no existing state, use When–Then.
+
 ```java
 @Test
-@DisplayName("When Statement Has All Properties Then Serialization Works")
-void testStatementSerialization() throws JacksonException {
+@DisplayName("Given a completed statement, when serialized, then its actor name and verb are present")
+void givenCompletedStatementWhenSerializedThenActorNameAndVerbArePresent()
+    throws JacksonException {
+    // Given a completed statement
     Statement statement = Statement.builder()
         .agentActor(a -> a.name("Test User").mbox("mailto:test@example.com"))
         .verb(Verb.COMPLETED)
         .activityObject(o -> o.id("https://example.com/activity/1"))
         .build();
 
+    // When the statement is serialized
     String json = objectMapper.writeValueAsString(statement);
 
+    // Then the JSON includes the actor name and verb
     assertThat(json, hasJsonPath("$.actor.name", is("Test User")));
     assertThat(json, hasJsonPath("$.verb.id"));
 }
