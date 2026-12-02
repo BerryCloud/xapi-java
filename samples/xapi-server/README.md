@@ -46,10 +46,11 @@ curl 'http://localhost:8080/xapi/statements' \
 
 ## Authentication
 
-GET and HEAD `/xapi/about` are public. All other xAPI requests require valid
-credentials on every request. With neither authentication method configured,
-only About is accessible. After the version and CSRF checks, missing or invalid
-credentials return `401 Unauthorized`. Use HTTPS outside local development.
+GET and HEAD `/xapi/about` and valid CORS preflights are public. All other xAPI
+requests require valid credentials on every request. With neither authentication
+method configured, only About can serve xAPI data. After the version and CSRF
+checks, missing or invalid credentials return `401 Unauthorized`. Use HTTPS
+outside local development.
 
 Configure Basic users with BCrypt hashes through external Spring Boot
 configuration. For example, set these environment variables after securely
@@ -84,6 +85,35 @@ configured username and the home page defaults to `urn:xapi:sample-lrs:basic`.
 Set `xapi.security.basic.account-home-page` to a stable absolute URI to identify
 your own Basic account namespace. For bearer tokens, the account home page is
 the token issuer and its name is the subject.
+
+## Browser access (CORS)
+
+To let a Storyline course call the LRS directly from the browser, set
+`xapi.security.cors.allowed-origins` to the exact origins serving the course
+HTML. The list can be set in external `application.properties`.
+
+```properties
+xapi.security.cors.allowed-origins=https://lms.example.com,https://courses.example-cdn.com
+```
+
+The equivalent environment variable accepts the same comma-separated list.
+
+```bash
+export XAPI_SECURITY_CORS_ALLOWEDORIGINS=https://lms.example.com,https://courses.example-cdn.com
+```
+
+Use the scheme, hostname, and any non-default port of the page running the
+course. If the LMS portal embeds a course served by a CDN, configure the CDN
+origin. Omit paths and trailing slashes. Wildcards and the literal `null`
+origin are rejected. The list defaults to empty, so cross-origin access to
+`/xapi/**` is opt-in.
+
+Preflights from allowed origins do not require Authorization or an xAPI version.
+Actual requests still require the usual version, authentication and CSRF checks.
+Browser-managed cross-origin credentials are disabled. Supply Authorization
+explicitly, either as an HTTP header or in the alternate request form. For
+Storyline-style alternate writes, the form can carry both Authorization and
+the xAPI version without a CSRF token.
 
 ## Statement query parameters
 

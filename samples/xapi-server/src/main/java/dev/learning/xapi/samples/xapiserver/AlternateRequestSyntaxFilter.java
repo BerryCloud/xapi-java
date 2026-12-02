@@ -22,7 +22,7 @@ import org.springframework.web.util.WebUtils;
 
 /** Translates xAPI 1.0 alternate form requests before normal HTTP request handling. */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class AlternateRequestSyntaxFilter extends OncePerRequestFilter {
 
   private static final Set<String> METHODS =

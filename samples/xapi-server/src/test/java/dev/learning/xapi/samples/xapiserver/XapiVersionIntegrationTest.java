@@ -44,6 +44,25 @@ class XapiVersionIntegrationTest {
 
   @LocalServerPort private int port;
 
+  @Test
+  void whenPreflightingWithNoOriginsConfiguredThenCrossOriginAccessIsDenied() throws Exception {
+    var request =
+        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + STATEMENTS))
+            .timeout(Duration.ofSeconds(10))
+            .header(HttpHeaders.ORIGIN, "https://lms.example.com")
+            .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+            .method("OPTIONS", HttpRequest.BodyPublishers.noBody());
+
+    try (var client = HttpClient.newHttpClient()) {
+      var response = send(client, request);
+
+      assertThat(response.statusCode(), is(403));
+      assertThat(
+          response.headers().allValues(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN), is(empty()));
+      assertVersionHeader(response);
+    }
+  }
+
   @ParameterizedTest
   @NullAndEmptySource
   @ValueSource(strings = {"1.0.3", "malformed", "2.0.0"})

@@ -213,8 +213,7 @@ class AuthenticationIntegrationTest {
     var response =
         send(
             alternateWrite(form)
-                .header(HttpHeaders.AUTHORIZATION, TestBasicAuthentication.AUTHORIZATION)
-                .header(HttpHeaders.ORIGIN, "https://other.example.com"));
+                .header(HttpHeaders.AUTHORIZATION, TestBasicAuthentication.AUTHORIZATION));
 
     assertThat(response.statusCode(), is(403));
     var stored =
