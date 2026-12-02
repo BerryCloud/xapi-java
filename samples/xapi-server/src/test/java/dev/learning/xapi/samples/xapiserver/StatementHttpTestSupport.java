@@ -33,12 +33,14 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /** HTTP transport and persistence checks shared by statement integration tests. */
+@Import(TestBasicAuthentication.class)
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 abstract class StatementHttpTestSupport {
 
@@ -104,6 +106,7 @@ abstract class StatementHttpTestSupport {
     final var path = query.startsWith("?") ? "/xapi/statements" + query : query;
     return HTTP.send(
         HttpRequest.newBuilder(URI.create(base() + path))
+            .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
             .header("X-Experience-API-Version", "1.0.3")
             .GET()
             .build(),
@@ -193,6 +196,7 @@ abstract class StatementHttpTestSupport {
       throws Exception {
     return HTTP.send(
         HttpRequest.newBuilder(URI.create(base() + "/xapi/statements" + query))
+            .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
             .header("Content-Type", contentType)
             .header("X-Experience-API-Version", "1.0.3")
             .method(method, HttpRequest.BodyPublishers.ofByteArray(body))

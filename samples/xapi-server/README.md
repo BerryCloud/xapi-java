@@ -13,13 +13,16 @@ If you're using an IDE, you may need to install the Lombok plugin and enable ann
 The server can be run with the following command:
 
 ```bash
-mvn spring-boot:run
+# From the repository root, with JDK 25 and authentication configured below
+./mvnw -pl samples/xapi-server -am install -DskipTests
+./mvnw -pl samples/xapi-server spring-boot:run
 ```
 
 You can test the server with the following command:
 
 ```bash
-curl --location 'http://localhost:8080/xapi/statements' \
+curl 'http://localhost:8080/xapi/statements' \
+--user "$LRS_USERNAME" \
 --header 'Content-Type: application/json' \
 --header 'X-Experience-API-Version: 1.0.3' \
 --data-raw '{
@@ -40,6 +43,47 @@ curl --location 'http://localhost:8080/xapi/statements' \
     }
 }'
 ```
+
+## Authentication
+
+GET and HEAD `/xapi/about` are public. All other xAPI requests require valid
+credentials on every request. With neither authentication method configured,
+only About is accessible. Missing or invalid credentials return `401 Unauthorized`
+when the request has a valid xAPI version. Use HTTPS outside local development.
+
+Configure Basic users with BCrypt hashes through external Spring Boot
+configuration. For example, set these environment variables after securely
+supplying `LRS_USERNAME` and `LRS_PASSWORD_HASH` in your environment.
+
+```bash
+export XAPI_SECURITY_BASIC_USERS_0_USERNAME="$LRS_USERNAME"
+export XAPI_SECURITY_BASIC_USERS_0_PASSWORDHASH="$LRS_PASSWORD_HASH"
+```
+
+Use successive indexes for additional users. Generate each hash with a BCrypt
+tool such as `htpasswd -nBC 12 "$LRS_USERNAME"` and supply the hash portion
+after the colon. Keep passwords and hashes in secret storage and omit
+Authorization headers and alternate request bodies from request logs.
+The curl Basic examples prompt for the plaintext password.
+
+To accept SSO-issued JWT access tokens, configure both
+`xapi.security.jwt.issuer-uri` and `xapi.security.jwt.audience`. Their environment
+variables are `XAPI_SECURITY_JWT_ISSUERURI` and `XAPI_SECURITY_JWT_AUDIENCE`.
+Set the issuer to the exact issuer URI published by your identity provider and
+use an audience dedicated to the LRS API. Send the token in
+`Authorization: Bearer <access-token>`. The resource server discovers the
+signing keys from the configured issuer on the first bearer request. It verifies
+the RS256 signature, issuer, audience, required expiration, and any not-before
+claim. The token must also have a nonblank subject. Basic and bearer can be
+configured together.
+
+After validating a submitted statement and any signature, the LRS assigns its
+`authority` from the authenticated client on both PUT and POST. Each authority
+is an Agent with one account identifier. For Basic, the account name is the
+configured username and the home page defaults to `urn:xapi:sample-lrs:basic`.
+Set `xapi.security.basic.account-home-page` to a stable absolute URI to identify
+your own Basic account namespace. For bearer tokens, the account home page is
+the token issuer and its name is the subject.
 
 ## Statement query parameters
 
@@ -152,7 +196,8 @@ against this sample using xAPI **1.0.3**, matching the project's client. It runs
 for relevant pull requests and pushes to `main`, and can also be started manually
 from the Actions tab once the workflow is on `main`.
 
-Each run starts a new server with an in-memory H2 database and strict validation.
+Each run starts a new server with an in-memory H2 database, strict validation
+and a disposable Basic test account scoped to that run.
 The workflow summary shows **Passed: X · Failed: Y**. Conformance failures are
 informational while this example works towards compliance. Build, startup,
 timeout and runner/report errors still fail the workflow. Tests that are pending
@@ -185,12 +230,12 @@ PUT accepts arbitrary bytes and preserves the Content-Type, defaulting to `appli
 For example, store a document and retrieve it:
 
 ```bash
-curl --request PUT 'http://localhost:8080/xapi/activities/state?activityId=https%3A%2F%2Fexample.com%2Factivity&agent=%7B%22mbox%22%3A%22mailto%3Alearner%40example.com%22%7D&stateId=progress' \
+curl --user "$LRS_USERNAME" --request PUT 'http://localhost:8080/xapi/activities/state?activityId=https%3A%2F%2Fexample.com%2Factivity&agent=%7B%22mbox%22%3A%22mailto%3Alearner%40example.com%22%7D&stateId=progress' \
   --header 'X-Experience-API-Version: 1.0.3' \
   --header 'Content-Type: application/json' \
   --data-raw '{"page":1}'
 
-curl --get 'http://localhost:8080/xapi/activities/state' \
+curl --user "$LRS_USERNAME" --get 'http://localhost:8080/xapi/activities/state' \
   --header 'X-Experience-API-Version: 1.0.3' \
   --data-urlencode 'activityId=https://example.com/activity' \
   --data-urlencode 'agent={"mbox":"mailto:learner@example.com"}' \
@@ -199,7 +244,7 @@ curl --get 'http://localhost:8080/xapi/activities/state' \
 
 GET responses include a quoted SHA-1 ETag and Last-Modified metadata when documents exist. PUT, POST and single-document DELETE accept optional `If-Match` and `If-None-Match` headers, returning 412 when the precondition fails. State writes do not require these headers. JPA optimistic locking prevents concurrent updates from silently overwriting one another; clients should retrieve the current document and retry after a conflict.
 
-Documents use the same H2/JPA storage as the statement sample. The default embedded H2 database is transient, so documents are lost when the application stops. Authentication, cross-instance creation conflicts and full xAPI conformance remain outside the scope of this example.
+Documents use the same H2/JPA storage as the statement sample. The default embedded H2 database is transient, so documents are lost when the application stops. Cross-instance creation conflicts and full xAPI conformance remain outside the scope of this example.
 
 State documents use a composite primary key of activity/agent scope, registration UUID and state id. All key columns are non-null. State ids use H2's unbounded `VARCHAR` rather than a LOB so they can participate in the key without imposing a 255-character limit. Other database engines may require a different mapping for long indexed identifiers.
 
@@ -272,6 +317,7 @@ request content in the `content` field as a UTF-8 string:
 
 ```bash
 curl 'http://localhost:8080/xapi/statements?method=GET' \
+  --data-urlencode "Authorization=Bearer $LRS_ACCESS_TOKEN" \
   --data-urlencode 'statementId=da415905-dcd8-4421-b4ba-bc885dfbf28c' \
   --data-urlencode 'X-Experience-API-Version=1.0.3'
 ```
@@ -280,6 +326,6 @@ The form fields `Authorization`, `X-Experience-API-Version`, `Content-Type`,
 `Content-Length`, `If-Match` and `If-None-Match` become request headers. The inner
 content type defaults to JSON; the decoded content length is calculated in UTF-8
 bytes and a supplied inner length must match. Other form fields become resource
-parameters. The translated version header is validated before the controllers
-handle the method and content. Binary attachments are not supported by this
+parameters. The translated Authorization and version headers are processed before
+the controllers handle the request. Binary attachments are not supported by this
 syntax.

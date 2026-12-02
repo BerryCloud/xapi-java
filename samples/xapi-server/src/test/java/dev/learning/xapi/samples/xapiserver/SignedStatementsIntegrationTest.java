@@ -240,7 +240,11 @@ class SignedStatementsIntegrationTest extends StatementHttpTestSupport {
   void whenRoundTrippingASignedStatementWithTheJavaClientThenOriginalBytesAreReturned()
       throws Exception {
     final var signed = signatures.signWithClientBuilder(withAttachments(attachment(BINARY)));
-    final var client = new XapiClient(WebClient.builder().baseUrl(base() + "/xapi"));
+    final var client =
+        new XapiClient(
+            WebClient.builder()
+                .baseUrl(base() + "/xapi")
+                .defaultHeader("Authorization", TestBasicAuthentication.AUTHORIZATION));
 
     // When Posting And Retrieving A Signed Statement With The Java Client
     final var posted = client.postStatement(request -> request.statement(signed)).block(TIMEOUT);

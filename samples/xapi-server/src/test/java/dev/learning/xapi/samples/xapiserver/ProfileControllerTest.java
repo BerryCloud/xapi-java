@@ -39,6 +39,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -47,6 +48,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** HTTP integration tests for both Profile Resources using the sample's H2 database. */
+@Import(TestBasicAuthentication.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 class ProfileControllerTest {
@@ -124,6 +126,7 @@ class ProfileControllerTest {
                   + URLEncoder.encode(type, StandardCharsets.UTF_8));
       var put =
           HttpRequest.newBuilder(uri)
+              .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
               .header("X-Experience-API-Version", "1.0.3")
               .header(HttpHeaders.IF_NONE_MATCH, "*")
               .header(HttpHeaders.CONTENT_TYPE, type)
@@ -136,7 +139,10 @@ class ProfileControllerTest {
       assertEquals(204, response.statusCode());
       var get =
           client.send(
-              HttpRequest.newBuilder(uri).header("X-Experience-API-Version", "1.0.3").build(),
+              HttpRequest.newBuilder(uri)
+                  .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
+                  .header("X-Experience-API-Version", "1.0.3")
+                  .build(),
               HttpResponse.BodyHandlers.ofByteArray());
       assertEquals(200, get.statusCode());
       assertEquals(type, get.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElseThrow());

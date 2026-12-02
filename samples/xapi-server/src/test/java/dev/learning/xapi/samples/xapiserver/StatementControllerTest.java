@@ -18,6 +18,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.learning.xapi.autoconfigure.model.XapiModelAutoConfiguration;
+import dev.learning.xapi.samples.xapiserver.security.LrsSecurityConfiguration;
+import dev.learning.xapi.samples.xapiserver.security.StatementAuthority;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,7 +45,13 @@ import org.springframework.test.web.servlet.MockMvc;
  * @author Thomas Turrell-Croft
  * @author István Rátkai (Selindek)
  */
-@Import({StatementConsistency.class, WebMvcConfiguration.class})
+@Import({
+  StatementConsistency.class,
+  WebMvcConfiguration.class,
+  LrsSecurityConfiguration.class,
+  StatementAuthority.class,
+  TestBasicAuthentication.class
+})
 @ImportAutoConfiguration(XapiModelAutoConfiguration.class)
 @WebMvcTest(StatementController.class)
 class StatementControllerTest {

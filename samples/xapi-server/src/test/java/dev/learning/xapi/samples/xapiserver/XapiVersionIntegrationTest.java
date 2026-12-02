@@ -26,9 +26,11 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
+@Import(TestBasicAuthentication.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class XapiVersionIntegrationTest {
 
@@ -242,6 +244,7 @@ class XapiVersionIntegrationTest {
   private HttpRequest.Builder request(String path, String version) {
     var request =
         HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+            .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
             .timeout(Duration.ofSeconds(10));
     if (version != null) {
       request.header(VERSION_HEADER, version);

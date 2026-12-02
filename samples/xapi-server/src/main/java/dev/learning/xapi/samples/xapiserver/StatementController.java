@@ -10,12 +10,14 @@ import dev.learning.xapi.model.validation.constraints.HasScheme;
 import dev.learning.xapi.model.validation.constraints.Statements;
 import dev.learning.xapi.model.validation.constraints.ValidActor;
 import dev.learning.xapi.model.validation.constraints.Variant;
+import dev.learning.xapi.samples.xapiserver.security.StatementAuthority;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigInteger;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.Principal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -53,18 +55,23 @@ public class StatementController {
 
   private final StatementService statementService;
   private final StatementAttachments statementAttachments;
+  private final StatementAuthority statementAuthority;
 
   /**
    * Constructor for StatementController.
    *
    * @param statementService the statement service
    * @param statementAttachments the attachment response builder
+   * @param statementAuthority maps the authenticated client to an Agent
    */
   public StatementController(
-      StatementService statementService, StatementAttachments statementAttachments) {
+      StatementService statementService,
+      StatementAttachments statementAttachments,
+      StatementAuthority statementAuthority) {
 
     this.statementService = statementService;
     this.statementAttachments = statementAttachments;
+    this.statementAuthority = statementAuthority;
   }
 
   /**
@@ -187,6 +194,7 @@ public class StatementController {
    *
    * @param statementId the statementId of the statement
    * @param statement The statement to process
+   * @param principal the authenticated client
    * @return the ResponseEntity
    * @see <a href=
    *     "https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Communication.md#211-put-statements">PUT
@@ -196,11 +204,13 @@ public class StatementController {
       params = {"statementId"},
       consumes = {"application/json", "multipart/mixed"})
   public ResponseEntity<Void> putStatement(
-      @RequestParam(required = true) UUID statementId, @Valid @RequestBody Statement statement) {
+      @RequestParam(required = true) UUID statementId,
+      @Valid @RequestBody Statement statement,
+      Principal principal) {
 
     log.debug("PUT statement");
 
-    statementService.processStatement(statementId, statement);
+    statementService.processStatement(statementId, statement, statementAuthority.from(principal));
 
     return new ResponseEntity<>(HttpStatus.NO_CONTENT);
   }
@@ -209,6 +219,7 @@ public class StatementController {
    * Post Statements.
    *
    * @param statements The statements to process.
+   * @param principal the authenticated client
    * @return the ResponseEntity
    * @see <a href=
    *     "https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Communication.md#212-post-statements">POST
@@ -216,10 +227,12 @@ public class StatementController {
    */
   @PostMapping(consumes = {"application/json", "multipart/mixed"})
   public ResponseEntity<Collection<UUID>> postStatements(
-      @RequestBody @Statements List<@Valid Statement> statements) {
+      @RequestBody @Statements List<@Valid Statement> statements, Principal principal) {
 
     log.debug("POST statements");
 
-    return new ResponseEntity<>(statementService.processStatements(statements), HttpStatus.OK);
+    return new ResponseEntity<>(
+        statementService.processStatements(statements, statementAuthority.from(principal)),
+        HttpStatus.OK);
   }
 }

@@ -66,7 +66,7 @@ class AttachmentConcurrencyIntegrationTest extends StatementHttpTestSupport {
     new TransactionTemplate(transactions)
         .executeWithoutResult(
             transaction -> {
-              service.processStatements(List.of(statement));
+              service.processStatements(List.of(statement), TestBasicAuthentication.AUTHORITY);
               transaction.setRollbackOnly();
             });
 

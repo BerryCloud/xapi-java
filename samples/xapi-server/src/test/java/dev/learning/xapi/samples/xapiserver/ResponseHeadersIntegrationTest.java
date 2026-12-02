@@ -41,7 +41,7 @@ import tools.jackson.databind.ObjectMapper;
       "spring.jackson.property-naming-strategy=SNAKE_CASE"
     })
 @AutoConfigureMockMvc
-@Import(ResponseHeadersIntegrationTest.PlainController.class)
+@Import({ResponseHeadersIntegrationTest.PlainController.class, TestBasicAuthentication.class})
 class ResponseHeadersIntegrationTest {
 
   private static final String STATEMENT =
