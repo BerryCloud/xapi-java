@@ -6,9 +6,9 @@ package dev.learning.xapi.samples.xapiserver;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.startsWith;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -46,26 +46,30 @@ class XapiVersionIntegrationTest {
   @NullAndEmptySource
   @ValueSource(strings = {"1.0.3", "malformed", "2.0.0"})
   void whenRequestingAboutThenGetAndHeadMatchRegardlessOfVersion(String version) throws Exception {
-    try (var client = HttpClient.newHttpClient()) {
-      var get = send(client, request(ABOUT, version).GET());
-      var head =
-          send(client, request(ABOUT, version).method("HEAD", HttpRequest.BodyPublishers.noBody()));
+    var getRequest = request(ABOUT, version).GET();
+    var headRequest = request(ABOUT, version).method("HEAD", HttpRequest.BodyPublishers.noBody());
 
-      assertEquals(200, get.statusCode());
-      assertEquals("{\"version\":[\"1.0.3\"]}", get.body());
-      assertEquals(get.statusCode(), head.statusCode());
-      assertEquals("", head.body());
-      assertEquals(
-          "application/json", get.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElseThrow());
-      assertEquals(
-          get.body().length(),
-          get.headers().firstValueAsLong(HttpHeaders.CONTENT_LENGTH).orElseThrow());
+    try (var client = HttpClient.newHttpClient()) {
+      // When requesting About with GET and HEAD
+      var get = send(client, getRequest);
+      var head = send(client, headRequest);
+
+      // Then both responses describe the same representation and HEAD has an empty body
+      assertThat(get.statusCode(), is(200));
+      assertThat(get.body(), is("{\"version\":[\"1.0.3\"]}"));
+      assertThat(head.statusCode(), is(get.statusCode()));
+      assertThat(head.body(), is(""));
+      assertThat(
+          get.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElseThrow(), is("application/json"));
+      assertThat(
+          get.headers().firstValueAsLong(HttpHeaders.CONTENT_LENGTH).orElseThrow(),
+          is((long) get.body().length()));
       for (String header :
           new String[] {HttpHeaders.CONTENT_TYPE, HttpHeaders.CONTENT_LENGTH, VERSION_HEADER}) {
-        assertEquals(get.headers().allValues(header), head.headers().allValues(header));
+        assertThat(head.headers().allValues(header), is(get.headers().allValues(header)));
       }
       assertVersionHeader(get);
-      assertTrue(get.headers().allValues(CONSISTENT_THROUGH).isEmpty());
+      assertThat(get.headers().allValues(CONSISTENT_THROUGH), is(empty()));
     }
   }
 
@@ -73,9 +77,14 @@ class XapiVersionIntegrationTest {
   @ValueSource(strings = {"1.0", "1.0.0", "1.0.3", "1.0.4", "1.0.12345678901234567890"})
   void whenUsingTheAliasOrANumericPatchVersionThenTheRequestSucceeds(String version)
       throws Exception {
+    var request = request(STATEMENTS, version).GET();
+
     try (var client = HttpClient.newHttpClient()) {
-      var response = send(client, request(STATEMENTS, version).GET());
-      assertEquals(200, response.statusCode(), response.body());
+      // When requesting statements with the supplied version
+      var response = send(client, request);
+
+      // Then the request succeeds with both xAPI response headers
+      assertThat(response.body(), response.statusCode(), is(200));
       assertStatementHeaders(response);
     }
   }
@@ -94,81 +103,140 @@ class XapiVersionIntegrationTest {
   })
   void whenRequestingStateWithAnInvalidVersionThenTheRequestIsRejected(
       String version, String problem) throws Exception {
+    var request = request(STATE, version).GET();
+
     try (var client = HttpClient.newHttpClient()) {
-      var response = send(client, request(STATE, version).GET());
+      // When requesting state with an invalid version
+      var response = send(client, request);
+
+      // Then the response explains the rejection and advertises the supported version
       assertVersionError(response, problem);
-      assertTrue(response.headers().allValues(CONSISTENT_THROUGH).isEmpty());
+      assertVersionHeader(response);
+      assertThat(response.headers().allValues(CONSISTENT_THROUGH), is(empty()));
     }
   }
 
   @Test
   void whenSendingRepeatedVersionHeadersThenTheRequestIsRejected() throws Exception {
+    var request = request(STATEMENTS, "1.0.3").header(VERSION_HEADER, "1.0.4").GET();
+
     try (var client = HttpClient.newHttpClient()) {
-      var response = send(client, request(STATEMENTS, "1.0.3").header(VERSION_HEADER, "1.0.4"));
+      // When sending repeated version headers
+      var response = send(client, request);
+
+      // Then the response rejects the malformed header and includes both xAPI headers
       assertVersionError(response, "Malformed");
       assertStatementHeaders(response);
     }
   }
 
   @Test
-  void whenRequestingPercentEncodedResourcePathsThenVersionRulesStillApply() throws Exception {
-    try (var client = HttpClient.newHttpClient()) {
-      var about = send(client, request("/xapi/%61bout", null).GET());
-      assertEquals(200, about.statusCode());
-      assertVersionHeader(about);
+  void whenRequestingPercentEncodedAboutWithoutAVersionThenTheRequestSucceeds() throws Exception {
+    var request = request("/xapi/%61bout", null).GET();
 
-      var statements = send(client, request("/%78api/statements", null).GET());
-      assertVersionError(statements, "Missing");
-      assertStatementHeaders(statements);
+    try (var client = HttpClient.newHttpClient()) {
+      // When requesting a percent-encoded About path without a version
+      var response = send(client, request);
+
+      // Then About responds successfully and advertises the supported version
+      assertThat(response.statusCode(), is(200));
+      assertVersionHeader(response);
+    }
+  }
+
+  @Test
+  void whenRequestingPercentEncodedStatementsWithoutAVersionThenTheRequestIsRejected()
+      throws Exception {
+    var request = request("/%78api/statements", null).GET();
+
+    try (var client = HttpClient.newHttpClient()) {
+      // When requesting a percent-encoded Statement Resource path without a version
+      var response = send(client, request);
+
+      // Then the request is rejected with both xAPI response headers
+      assertVersionError(response, "Missing");
+      assertStatementHeaders(response);
     }
   }
 
   @Test
   void whenSendingTheVersionInAnAlternateFormThenTheTranslatedRequestSucceeds() throws Exception {
-    try (var client = HttpClient.newHttpClient()) {
-      var response = send(client, alternate(STATEMENTS, "GET", "x-experience-api-version=1.0.4"));
-      assertEquals(200, response.statusCode(), response.body());
-      assertStatementHeaders(response);
+    var request = alternate(STATEMENTS, "GET", "x-experience-api-version=1.0.4");
 
-      var about = send(client, alternate(ABOUT, "HEAD", VERSION_HEADER + "=invalid"));
-      assertEquals(200, about.statusCode());
-      assertEquals("", about.body());
-      assertVersionHeader(about);
+    try (var client = HttpClient.newHttpClient()) {
+      // When sending the version in an alternate form
+      var response = send(client, request);
+
+      // Then the translated statement request succeeds with both xAPI response headers
+      assertThat(response.body(), response.statusCode(), is(200));
+      assertStatementHeaders(response);
     }
   }
 
   @Test
-  void whenAnAlternateWriteIsRejectedThenBothHeadersAreSentAndNoStatementIsStored()
+  void whenSendingAnInvalidVersionInAnAlternateAboutHeadThenTheResponseIsOkAndEmpty()
       throws Exception {
+    var request = alternate(ABOUT, "HEAD", VERSION_HEADER + "=invalid");
+
+    try (var client = HttpClient.newHttpClient()) {
+      // When sending an invalid version in an alternate About HEAD request
+      var response = send(client, request);
+
+      // Then the response succeeds with the version header and an empty body
+      assertThat(response.statusCode(), is(200));
+      assertThat(response.body(), is(""));
+      assertVersionHeader(response);
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource({", Missing", "2.0.0, Unsupported"})
+  void whenPuttingAnAlternateStatementWithAnInvalidVersionThenRejectsAndStoresNothing(
+      String version, String problem) throws Exception {
     var id = UUID.randomUUID();
+    var form = statementForm(id);
+    var request =
+        version == null
+            ? alternate(STATEMENTS, "PUT", form)
+            : alternate(STATEMENTS, "PUT", form + "&" + VERSION_HEADER + "=" + version)
+                .header(VERSION_HEADER, "1.0.3");
+    var lookup = request(STATEMENTS + "?statementId=" + id, "1.0.3").GET();
+
+    try (var client = HttpClient.newHttpClient()) {
+      // When putting a statement with an invalid alternate request version
+      var response = send(client, request);
+
+      // Then the write is rejected with both headers and the statement is absent
+      assertVersionError(response, problem);
+      assertStatementHeaders(response);
+      assertThat(send(client, lookup).statusCode(), is(404));
+    }
+  }
+
+  @Test
+  void whenPuttingAnAlternateStatementWithTheVersionAliasThenStoresTheStatement() throws Exception {
+    var id = UUID.randomUUID();
+    var request = alternate(STATEMENTS, "PUT", statementForm(id) + "&" + VERSION_HEADER + "=1.0");
+    var lookup = request(STATEMENTS + "?statementId=" + id, "1.0.3").GET();
+
+    try (var client = HttpClient.newHttpClient()) {
+      // When putting a statement with the version alias in the form
+      var response = send(client, request);
+
+      // Then the statement is stored and can be retrieved
+      assertThat(response.body(), response.statusCode(), is(204));
+      assertThat(send(client, lookup).statusCode(), is(200));
+    }
+  }
+
+  private static String statementForm(UUID id) {
     var statement =
         """
         {"actor":{"mbox":"mailto:version@example.com"},
          "verb":{"id":"http://adlnet.gov/expapi/verbs/completed"},
          "object":{"id":"https://example.com/version-test"}}
         """;
-    var form =
-        "statementId=" + id + "&content=" + URLEncoder.encode(statement, StandardCharsets.UTF_8);
-    try (var client = HttpClient.newHttpClient()) {
-      var missing = send(client, alternate(STATEMENTS, "PUT", form));
-      assertVersionError(missing, "Missing");
-      assertStatementHeaders(missing);
-
-      var unsupported =
-          send(
-              client,
-              alternate(STATEMENTS, "PUT", form + "&" + VERSION_HEADER + "=2.0.0")
-                  .header(VERSION_HEADER, "1.0.3"));
-      assertVersionError(unsupported, "Unsupported");
-      assertStatementHeaders(unsupported);
-
-      var lookup = request(STATEMENTS + "?statementId=" + id, "1.0.3");
-      assertEquals(404, send(client, lookup.GET()).statusCode());
-      var accepted =
-          send(client, alternate(STATEMENTS, "PUT", form + "&" + VERSION_HEADER + "=1.0"));
-      assertEquals(204, accepted.statusCode(), accepted.body());
-      assertEquals(200, send(client, lookup.GET()).statusCode());
-    }
+    return "statementId=" + id + "&content=" + URLEncoder.encode(statement, StandardCharsets.UTF_8);
   }
 
   private HttpRequest.Builder request(String path, String version) {
@@ -193,7 +261,7 @@ class XapiVersionIntegrationTest {
   }
 
   private static void assertVersionHeader(HttpResponse<String> response) {
-    assertEquals("1.0.3", response.headers().firstValue(VERSION_HEADER).orElseThrow());
+    assertThat(response.headers().firstValue(VERSION_HEADER).orElseThrow(), is("1.0.3"));
   }
 
   private static void assertStatementHeaders(HttpResponse<String> response) {
@@ -202,9 +270,8 @@ class XapiVersionIntegrationTest {
   }
 
   private static void assertVersionError(HttpResponse<String> response, String problem) {
-    assertEquals(400, response.statusCode(), response.body());
+    assertThat(response.body(), response.statusCode(), is(400));
     assertThat(response.body(), startsWith(problem));
     assertThat(response.body(), containsString(VERSION_HEADER));
-    assertVersionHeader(response);
   }
 }
