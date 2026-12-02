@@ -1,6 +1,6 @@
 # xAPI server
 
-This sample demonstrates how the xAPI model can be used in applications that receive xAPI statements and store state and profile documents. The teaching example implements a subset of xAPI.
+This sample demonstrates how the xAPI model can be used in applications that receive xAPI statements, look up Agents and Activities, and store state and profile documents. The teaching example implements a subset of xAPI.
 
 ## Lombok Usage
 
@@ -221,6 +221,27 @@ Use `If-None-Match: *` to create with PUT and `If-Match` with the current ETag t
 replace. A PUT without either header returns 400 for a missing document or 409
 with instructions to fetch the current ETag for an existing document. A failed
 precondition returns 412. POST and DELETE also honor supplied preconditions.
+
+## Agent and Activity lookups
+
+GET and HEAD `/xapi/agents` require a JSON `agent` with exactly one inverse
+functional identifier, using the same validation and identity rules as Agent
+Profiles. The response is a `Person` with array-valued properties containing the
+supplied Agent information and deduplicated names observed for that identifier.
+An unknown Agent also receives `200 OK` with the information from the request.
+
+GET and HEAD `/xapi/activities` require an absolute `activityId` IRI. The response
+contains that Activity's definition from committed statements. Names and
+descriptions merge by language across writes; later values replace earlier
+values for the same language. An unknown Activity, or one without a definition,
+receives `200 OK` with its requested ID.
+
+Lookup observations are persisted in the same transaction as each statement,
+including Agents and Activities in groups, context and SubStatements. Original
+statement documents remain unchanged. Activity definition resolution is separate
+from the HTTP response so future canonical statement formatting can reuse it.
+Missing or invalid lookup parameters return `400 Bad Request`. HEAD returns the
+corresponding GET status and headers with an empty body.
 
 ## Response headers
 

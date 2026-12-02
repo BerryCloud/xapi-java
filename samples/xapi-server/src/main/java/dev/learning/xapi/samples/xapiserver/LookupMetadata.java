@@ -1,0 +1,87 @@
+/*
+ * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
+ */
+
+package dev.learning.xapi.samples.xapiserver;
+
+import dev.learning.xapi.model.Activity;
+import dev.learning.xapi.model.Agent;
+import dev.learning.xapi.model.Context;
+import dev.learning.xapi.model.Group;
+import dev.learning.xapi.model.Statement;
+import dev.learning.xapi.model.SubStatement;
+import io.hypersistence.utils.hibernate.type.json.JsonType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Embeddable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.Type;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/** Observations persisted atomically with a statement, independently of its original document. */
+@Embeddable
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+class LookupMetadata {
+
+  @Column(name = "identity", nullable = false, columnDefinition = "VARCHAR")
+  private String identity;
+
+  @Type(JsonType.class)
+  @Column(name = "metadata", nullable = false, columnDefinition = "BLOB")
+  private JsonNode metadata;
+
+  private LookupMetadata(String identity, JsonNode metadata) {
+    this.identity = identity;
+    this.metadata = metadata;
+  }
+
+  static List<LookupMetadata> from(Statement statement, ObjectMapper mapper) {
+    List<LookupMetadata> result = new ArrayList<>();
+    collect(statement.getActor(), result, mapper);
+    collect(statement.getObject(), result, mapper);
+    collect(statement.getAuthority(), result, mapper);
+    collect(statement.getContext(), result, mapper);
+    return result;
+  }
+
+  private static void collect(Object value, List<LookupMetadata> result, ObjectMapper mapper) {
+    switch (value) {
+      case Agent agent ->
+          result.add(new LookupMetadata(AgentIdentity.key(agent), mapper.valueToTree(agent)));
+      case Group group -> collect(group.getMember(), result, mapper);
+      case Activity activity -> {
+        if (activity.getDefinition() != null) {
+          result.add(
+              new LookupMetadata(
+                  "activity:" + activity.getId(), mapper.valueToTree(activity.getDefinition())));
+        }
+      }
+      case SubStatement sub -> {
+        collect(sub.getActor(), result, mapper);
+        collect(sub.getObject(), result, mapper);
+        collect(sub.getContext(), result, mapper);
+      }
+      case Context context -> {
+        collect(context.getInstructor(), result, mapper);
+        collect(context.getTeam(), result, mapper);
+        var activities = context.getContextActivities();
+        if (activities != null) {
+          Stream.of(
+                  activities.getParent(),
+                  activities.getGrouping(),
+                  activities.getCategory(),
+                  activities.getOther())
+              .forEach(list -> collect(list, result, mapper));
+        }
+      }
+      case List<?> list -> list.forEach(item -> collect(item, result, mapper));
+      case null, default -> {}
+    }
+  }
+}
