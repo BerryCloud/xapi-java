@@ -35,6 +35,7 @@ final class AlternateRequestWrapper extends HttpServletRequestWrapper {
           "if-none-match");
 
   private final String method;
+  private final boolean formAuthorization;
   private final HttpHeaders headers = new HttpHeaders();
   private final Map<String, String[]> parameters = new LinkedHashMap<>();
   private final byte[] content;
@@ -44,6 +45,8 @@ final class AlternateRequestWrapper extends HttpServletRequestWrapper {
       HttpServletRequest request, String method, MultiValueMap<String, String> form) {
     super(request);
     this.method = method;
+    formAuthorization =
+        form.keySet().stream().anyMatch(HttpHeaders.AUTHORIZATION::equalsIgnoreCase);
     Collections.list(request.getHeaderNames())
         .forEach(name -> headers.put(name, Collections.list(request.getHeaders(name))));
     form.forEach(
@@ -52,7 +55,14 @@ final class AlternateRequestWrapper extends HttpServletRequestWrapper {
             if (values.size() != 1) {
               throw new IllegalArgumentException("Repeated header");
             }
-            headers.put(name, values);
+            var value = values.getFirst();
+            if (value == null
+                || value.indexOf('\r') >= 0
+                || value.indexOf('\n') >= 0
+                || value.indexOf('\0') >= 0) {
+              throw new IllegalArgumentException("Invalid header value");
+            }
+            headers.set(name, value);
           } else if (!name.equals("content")) {
             parameters.put(name, values.toArray(String[]::new));
           }
@@ -100,6 +110,10 @@ final class AlternateRequestWrapper extends HttpServletRequestWrapper {
             throw new UnsupportedOperationException("Only synchronous reads are supported");
           }
         };
+  }
+
+  boolean hasExplicitRequestHeaders() {
+    return formAuthorization || super.getHeader(XapiProtocol.VERSION_HEADER) != null;
   }
 
   @Override

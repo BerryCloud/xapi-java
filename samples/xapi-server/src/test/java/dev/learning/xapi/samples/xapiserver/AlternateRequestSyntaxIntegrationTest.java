@@ -20,9 +20,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+@Import(TestBasicAuthentication.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class AlternateRequestSyntaxIntegrationTest {
@@ -199,7 +201,11 @@ class AlternateRequestSyntaxIntegrationTest {
   private static MockHttpServletRequestBuilder alternate(String path, String method, String body) {
     return post(path + "?method=" + method)
         .contentType("application/x-www-form-urlencoded")
-        .content((body + "&X-Experience-API-Version=1.0.3").getBytes(StandardCharsets.UTF_8));
+        .content(
+            (body
+                    + "&X-Experience-API-Version=1.0.3&Authorization="
+                    + encode(TestBasicAuthentication.AUTHORIZATION))
+                .getBytes(StandardCharsets.UTF_8));
   }
 
   private static String encode(String value) {

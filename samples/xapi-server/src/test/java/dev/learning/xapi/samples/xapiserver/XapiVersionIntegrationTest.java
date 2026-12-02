@@ -26,9 +26,11 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
+@Import(TestBasicAuthentication.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class XapiVersionIntegrationTest {
 
@@ -41,6 +43,25 @@ class XapiVersionIntegrationTest {
           + "&agent=%7B%22mbox%22%3A%22mailto%3Aversion%40example.com%22%7D";
 
   @LocalServerPort private int port;
+
+  @Test
+  void whenPreflightingWithNoOriginsConfiguredThenCrossOriginAccessIsDenied() throws Exception {
+    var request =
+        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + STATEMENTS))
+            .timeout(Duration.ofSeconds(10))
+            .header(HttpHeaders.ORIGIN, "https://lms.example.com")
+            .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+            .method("OPTIONS", HttpRequest.BodyPublishers.noBody());
+
+    try (var client = HttpClient.newHttpClient()) {
+      var response = send(client, request);
+
+      assertThat(response.statusCode(), is(403));
+      assertThat(
+          response.headers().allValues(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN), is(empty()));
+      assertVersionHeader(response);
+    }
+  }
 
   @ParameterizedTest
   @NullAndEmptySource
@@ -242,6 +263,7 @@ class XapiVersionIntegrationTest {
   private HttpRequest.Builder request(String path, String version) {
     var request =
         HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+            .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
             .timeout(Duration.ofSeconds(10));
     if (version != null) {
       request.header(VERSION_HEADER, version);
@@ -252,7 +274,12 @@ class XapiVersionIntegrationTest {
   private HttpRequest.Builder alternate(String path, String method, String form) {
     return request(path + "?method=" + method, null)
         .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-        .POST(HttpRequest.BodyPublishers.ofString(form));
+        .POST(
+            HttpRequest.BodyPublishers.ofString(
+                form
+                    + "&Authorization="
+                    + URLEncoder.encode(
+                        TestBasicAuthentication.AUTHORIZATION, StandardCharsets.UTF_8)));
   }
 
   private static HttpResponse<String> send(HttpClient client, HttpRequest.Builder request)

@@ -18,14 +18,26 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.WebUtils;
 
 /** Translates xAPI 1.0 alternate form requests before normal HTTP request handling. */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class AlternateRequestSyntaxFilter extends OncePerRequestFilter {
 
   private static final Set<String> METHODS =
       Set.of("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS");
+
+  /**
+   * Detects alternate requests without form credentials or the HTTP version header.
+   *
+   * @param request the request after alternate syntax translation
+   * @return whether an alternate request could rely on browser-supplied credentials
+   */
+  public static boolean usesOnlyFormVersion(HttpServletRequest request) {
+    var alternate = WebUtils.getNativeRequest(request, AlternateRequestWrapper.class);
+    return alternate != null && !alternate.hasExplicitRequestHeaders();
+  }
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {

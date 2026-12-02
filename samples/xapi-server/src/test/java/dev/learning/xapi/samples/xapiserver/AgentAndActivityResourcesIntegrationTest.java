@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -35,6 +36,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /** HTTP integration tests for the Agents and Activities Resources. */
+@Import(TestBasicAuthentication.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AgentAndActivityResourcesIntegrationTest {
 
@@ -238,7 +240,8 @@ class AgentAndActivityResourcesIntegrationTest {
     new TransactionTemplate(transactions)
         .executeWithoutResult(
             transaction -> {
-              statements.processStatement(statement.getId(), statement);
+              statements.processStatement(
+                  statement.getId(), statement, TestBasicAuthentication.AUTHORITY);
               transaction.setRollbackOnly();
             });
     var invalid = statement(AGENT, minimalActivity());
@@ -357,6 +360,7 @@ class AgentAndActivityResourcesIntegrationTest {
     try (var client = HttpClient.newHttpClient()) {
       var request =
           HttpRequest.newBuilder(statementUri(statement))
+              .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
               .header("X-Experience-API-Version", "1.0.3")
               .header("Content-Type", "application/json")
               .PUT(HttpRequest.BodyPublishers.ofString(statement.toString()))
@@ -369,6 +373,7 @@ class AgentAndActivityResourcesIntegrationTest {
     try (var client = HttpClient.newHttpClient()) {
       var request =
           HttpRequest.newBuilder(URI.create(base() + "/xapi/statements"))
+              .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
               .header("X-Experience-API-Version", "1.0.3")
               .header("Content-Type", "application/json")
               .POST(HttpRequest.BodyPublishers.ofString(document))
@@ -393,6 +398,7 @@ class AgentAndActivityResourcesIntegrationTest {
     try (var client = HttpClient.newHttpClient()) {
       return client.send(
           HttpRequest.newBuilder(uri)
+              .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
               .header("X-Experience-API-Version", "1.0.3")
               .method(method, HttpRequest.BodyPublishers.noBody())
               .build(),

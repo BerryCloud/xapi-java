@@ -77,6 +77,20 @@ jobs:
         shell: bash
         run: |
           mkdir -p target/lrs-conformance-results
+          if ! command -v htpasswd > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y apache2-utils
+          fi
+          username=adl-conformance
+          password=$(openssl rand -hex 24)
+          basic_token=$(printf '%s' "$username:$password" | base64 -w0)
+          echo "::add-mask::$password"
+          echo "::add-mask::$basic_token"
+          # Use a low BCrypt cost for the disposable loopback-only account.
+          password_hash=$(printf '%s\n' "$password" | htpasswd -niBC 4 "$username" | cut -d: -f2)
+          echo "::add-mask::$password_hash"
+          XAPI_SECURITY_BASIC_USERS_0_USERNAME="$username" \
+          XAPI_SECURITY_BASIC_USERS_0_PASSWORDHASH="$password_hash" \
           java -jar samples/xapi-server/target/xapi-server-*.jar \
             --server.address=127.0.0.1 \
             '--spring.datasource.url=jdbc:h2:mem:conformance;DB_CLOSE_DELAY=-1' \
@@ -91,6 +105,7 @@ jobs:
               exit 1
             fi
             if curl --fail --silent --max-time 2 \
+              --user "$username:$password" \
               -H "X-Experience-API-Version: $XAPI_VERSION" \
               http://127.0.0.1:8080/xapi/statements > /dev/null; then
               ready=true
@@ -106,8 +121,10 @@ jobs:
           # A nonzero suite exit code normally means conformance failures.
           # Validate its completed JSON report before accepting that exit code.
           suite_exit=0
+          NODE_OPTIONS="--require=$PWD/.github/scripts/lrs-conformance-redact.cjs" \
           timeout --kill-after=10s 20m node target/lrs-conformance-suite/bin/console_runner.js \
             --endpoint http://127.0.0.1:8080/xapi \
+            --basicAuth --authUser "$username" --authPassword "$password" \
             --xapiVersion "$XAPI_VERSION" \
             > target/lrs-conformance-results/runner.log 2>&1 || suite_exit=$?
           node .github/scripts/lrs-conformance-summary.cjs \

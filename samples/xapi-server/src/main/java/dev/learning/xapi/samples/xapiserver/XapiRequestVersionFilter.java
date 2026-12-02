@@ -20,7 +20,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Validates the version header after alternate request syntax translation. */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 2)
+@Order(Ordered.HIGHEST_PRECEDENCE + 3)
 class XapiRequestVersionFilter extends OncePerRequestFilter {
 
   private static final String VERSION_NUMBER = "(?:0|[1-9][0-9]*)";

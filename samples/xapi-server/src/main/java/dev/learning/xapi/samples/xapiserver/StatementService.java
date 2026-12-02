@@ -4,6 +4,7 @@
 
 package dev.learning.xapi.samples.xapiserver;
 
+import dev.learning.xapi.model.Agent;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementResult;
 import java.math.BigInteger;
@@ -127,18 +128,22 @@ public class StatementService {
    *
    * @param statementId the id of the Statement
    * @param statement the Statement to process
+   * @param authority the authenticated client
    */
   @Transactional
-  public void processStatement(UUID statementId, Statement statement) {
+  public void processStatement(UUID statementId, Statement statement, Agent authority) {
 
-    log.info("processing statement: {}", statement);
+    log.info("Processing statement {}", statementId);
 
     attachments.validate(List.of(statement));
     if (statement.getId() != null && !statementId.equals(statement.getId())) {
       throw StatementAttachments.badRequest("Statement ID differs from statementId");
     }
     consistency.write(
-        stored -> repository.save(toEntity(statement.withId(statementId).withStored(stored))));
+        stored ->
+            repository.save(
+                toEntity(
+                    statement.withId(statementId).withStored(stored).withAuthority(authority))));
     attachments.save(List.of(statement));
   }
 
@@ -146,10 +151,11 @@ public class StatementService {
    * Processes multiple Statements.
    *
    * @param statements the Statements to process
+   * @param authority the authenticated client
    * @return the statement id's that were processed
    */
   @Transactional
-  public Collection<UUID> processStatements(List<Statement> statements) {
+  public Collection<UUID> processStatements(List<Statement> statements, Agent authority) {
 
     attachments.validate(statements);
     return consistency.write(
@@ -157,9 +163,10 @@ public class StatementService {
           final List<Statement> processedStatements = new ArrayList<>();
 
           for (final Statement statement : statements) {
-            log.info("processing statement: {}", statement);
             final var id = statement.getId() == null ? UUID.randomUUID() : statement.getId();
-            processedStatements.add(statement.withId(id).withStored(stored));
+            log.info("Processing statement {}", id);
+            processedStatements.add(
+                statement.withId(id).withStored(stored).withAuthority(authority));
           }
 
           repository.saveAll(processedStatements.stream().map(this::toEntity).toList());

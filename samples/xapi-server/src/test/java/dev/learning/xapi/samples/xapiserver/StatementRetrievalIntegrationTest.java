@@ -50,11 +50,13 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+@Import(TestBasicAuthentication.class)
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 class StatementRetrievalIntegrationTest {
 
@@ -509,6 +511,7 @@ class StatementRetrievalIntegrationTest {
                 Verb.builder().id(URI.create("http://adlnet.gov/expapi/verbs/voided")).build());
     final var request =
         HttpRequest.newBuilder(endpoint())
+            .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
             .header("X-Experience-API-Version", "1.0.3")
             .header("Content-Type", "application/json")
             .POST(
@@ -588,6 +591,7 @@ class StatementRetrievalIntegrationTest {
             : endpoint();
     final var request =
         HttpRequest.newBuilder(uri)
+            .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
             .header("X-Experience-API-Version", "1.0.3")
             .header("Content-Type", "application/json")
             .method(
@@ -609,7 +613,10 @@ class StatementRetrievalIntegrationTest {
     try (var client = HttpClient.newHttpClient()) {
       final var response =
           client.send(
-              HttpRequest.newBuilder(uri).header("X-Experience-API-Version", "1.0.3").build(),
+              HttpRequest.newBuilder(uri)
+                  .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
+                  .header("X-Experience-API-Version", "1.0.3")
+                  .build(),
               HttpResponse.BodyHandlers.ofString());
       assertEquals(status, response.statusCode(), response.body());
       assertTrue(response.headers().firstValue(CONSISTENT_THROUGH).isPresent());
@@ -653,6 +660,7 @@ class StatementRetrievalIntegrationTest {
   private void store(Statement... statements) throws Exception {
     final var request =
         HttpRequest.newBuilder(endpoint())
+            .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
             .header("X-Experience-API-Version", "1.0.3")
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(statements)))
@@ -665,7 +673,10 @@ class StatementRetrievalIntegrationTest {
 
   private JsonNode get(URI uri) throws Exception {
     final var request =
-        HttpRequest.newBuilder(uri).header("X-Experience-API-Version", "1.0.3").build();
+        HttpRequest.newBuilder(uri)
+            .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
+            .header("X-Experience-API-Version", "1.0.3")
+            .build();
     try (var client = HttpClient.newHttpClient()) {
       final var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(200, response.statusCode(), response.body());
