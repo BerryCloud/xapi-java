@@ -4,12 +4,15 @@
 
 package dev.learning.xapi.samples.xapiserver.security;
 
+import dev.learning.xapi.samples.xapiserver.AlternateRequestSyntaxFilter;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -31,6 +34,8 @@ import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
@@ -64,7 +69,13 @@ public class LrsSecurityConfiguration {
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .requestCache(AbstractHttpConfigurer::disable)
-        .csrf(AbstractHttpConfigurer::disable)
+        .csrf(
+            csrf ->
+                csrf.csrfTokenRepository(new CookieCsrfTokenRepository())
+                    .requireCsrfProtectionMatcher(
+                        new AndRequestMatcher(
+                            CsrfFilter.DEFAULT_CSRF_MATCHER,
+                            LrsSecurityConfiguration::usesAmbientBasic)))
         .logout(AbstractHttpConfigurer::disable)
         .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(basic))
         .httpBasic(configurer -> configurer.authenticationEntryPoint(basic));
@@ -85,6 +96,13 @@ public class LrsSecurityConfiguration {
                               () -> jwtDecoder(jwt.issuerUri(), jwt.audience())))));
     }
     return http.build();
+  }
+
+  private static boolean usesAmbientBasic(HttpServletRequest request) {
+    // A browser form can carry a version field and cached Basic credentials. A version header
+    // on the wire requires CORS preflight, and form credentials must be supplied by the sender.
+    return AlternateRequestSyntaxFilter.usesOnlyFormVersion(request)
+        && StringUtils.startsWithIgnoreCase(request.getHeader(HttpHeaders.AUTHORIZATION), "Basic ");
   }
 
   @Bean

@@ -255,7 +255,12 @@ class XapiVersionIntegrationTest {
   private HttpRequest.Builder alternate(String path, String method, String form) {
     return request(path + "?method=" + method, null)
         .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-        .POST(HttpRequest.BodyPublishers.ofString(form));
+        .POST(
+            HttpRequest.BodyPublishers.ofString(
+                form
+                    + "&Authorization="
+                    + URLEncoder.encode(
+                        TestBasicAuthentication.AUTHORIZATION, StandardCharsets.UTF_8)));
   }
 
   private static HttpResponse<String> send(HttpClient client, HttpRequest.Builder request)

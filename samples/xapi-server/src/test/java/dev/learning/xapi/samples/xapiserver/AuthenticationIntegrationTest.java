@@ -188,23 +188,77 @@ class AuthenticationIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"Basic", "Bearer"})
-  void whenUsingAlternateSyntaxWithFormAuthorizationThenAuthenticates(String scheme)
+  void whenUsingAlternateWriteWithFormAuthorizationThenAuthenticates(String scheme)
       throws Exception {
     var authorization =
         scheme.equals("Basic")
             ? TestBasicAuthentication.AUTHORIZATION
             : bearer(claims().build(), SIGNING_KEY);
     var form =
-        "X-Experience-API-Version=1.0.3&Authorization="
+        alternateStatementForm(statement())
+            + "&aUtHoRiZaTiOn="
             + URLEncoder.encode(authorization, StandardCharsets.UTF_8);
+
+    var response = send(alternateWrite(form));
+
+    assertThat(response.statusCode(), is(204));
+  }
+
+  @Test
+  void whenAlternateWriteUsesOnlyAmbientBasicAndFormVersionThenRejectsWithoutStoring()
+      throws Exception {
+    var submitted = statement();
+    var form = alternateStatementForm(submitted);
 
     var response =
         send(
-            request(STATEMENTS + "?method=GET")
-                .header(HttpHeaders.CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(form)));
+            alternateWrite(form)
+                .header(HttpHeaders.AUTHORIZATION, TestBasicAuthentication.AUTHORIZATION)
+                .header(HttpHeaders.ORIGIN, "https://other.example.com"));
 
-    assertThat(response.statusCode(), is(200));
+    assertThat(response.statusCode(), is(403));
+    var stored =
+        send(
+            request(STATEMENTS + "?statementId=" + submitted.getId())
+                .header(HttpHeaders.AUTHORIZATION, TestBasicAuthentication.AUTHORIZATION));
+    assertThat(stored.statusCode(), is(404));
+  }
+
+  @Test
+  void whenAlternateWriteUsesBasicAndHttpVersionHeaderThenAccepts() throws Exception {
+    var form = alternateStatementForm(statement());
+
+    var response =
+        send(
+            alternateWrite(form)
+                .header(HttpHeaders.AUTHORIZATION, TestBasicAuthentication.AUTHORIZATION)
+                .header("X-Experience-API-Version", "1.0.3"));
+
+    assertThat(response.statusCode(), is(204));
+  }
+
+  @Test
+  void whenAlternateWriteHasNoCredentialsThenReturnsUnauthorized() throws Exception {
+    var form = alternateStatementForm(statement());
+
+    var response = send(alternateWrite(form));
+
+    assertStatementUnauthorized(response, "Basic");
+  }
+
+  private HttpRequest.Builder alternateWrite(String form) {
+    return HttpRequest.newBuilder(
+            URI.create("http://127.0.0.1:" + port + STATEMENTS + "?method=PUT"))
+        .timeout(Duration.ofSeconds(10))
+        .header(HttpHeaders.CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .POST(HttpRequest.BodyPublishers.ofString(form));
+  }
+
+  private String alternateStatementForm(Statement statement) {
+    return "X-Experience-API-Version=1.0.3&statementId="
+        + statement.getId()
+        + "&content="
+        + URLEncoder.encode(mapper.writeValueAsString(statement), StandardCharsets.UTF_8);
   }
 
   private void assertWritesStoreAuthority(String authorization, Agent expected) throws Exception {

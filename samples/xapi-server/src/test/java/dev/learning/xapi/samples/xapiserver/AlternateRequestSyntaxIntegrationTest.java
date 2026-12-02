@@ -201,7 +201,11 @@ class AlternateRequestSyntaxIntegrationTest {
   private static MockHttpServletRequestBuilder alternate(String path, String method, String body) {
     return post(path + "?method=" + method)
         .contentType("application/x-www-form-urlencoded")
-        .content((body + "&X-Experience-API-Version=1.0.3").getBytes(StandardCharsets.UTF_8));
+        .content(
+            (body
+                    + "&X-Experience-API-Version=1.0.3&Authorization="
+                    + encode(TestBasicAuthentication.AUTHORIZATION))
+                .getBytes(StandardCharsets.UTF_8));
   }
 
   private static String encode(String value) {

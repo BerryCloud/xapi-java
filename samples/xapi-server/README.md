@@ -48,8 +48,8 @@ curl 'http://localhost:8080/xapi/statements' \
 
 GET and HEAD `/xapi/about` are public. All other xAPI requests require valid
 credentials on every request. With neither authentication method configured,
-only About is accessible. Missing or invalid credentials return `401 Unauthorized`
-when the request has a valid xAPI version. Use HTTPS outside local development.
+only About is accessible. After the version and CSRF checks, missing or invalid
+credentials return `401 Unauthorized`. Use HTTPS outside local development.
 
 Configure Basic users with BCrypt hashes through external Spring Boot
 configuration. For example, set these environment variables after securely
@@ -329,3 +329,9 @@ bytes and a supplied inner length must match. Other form fields become resource
 parameters. The translated Authorization and version headers are processed before
 the controllers handle the request. Binary attachments are not supported by this
 syntax.
+
+For alternate writes using Basic authentication, include `Authorization` in the
+form or send `X-Experience-API-Version` as an HTTP header. A write with only a form
+version and an HTTP Basic header returns `403 Forbidden` unless it passes CSRF
+validation. A browser can attach cached Basic credentials to a cross-site form
+submission.
