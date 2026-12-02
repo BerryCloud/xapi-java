@@ -75,7 +75,11 @@ class StatementControllerTest {
   void whenPostingUnsupportedStatementMediaTypeThenStatusIsBadRequest(String contentType)
       throws Exception {
     // When Posting An Unsupported Statement Media Type
-    mvc.perform(post("/xapi/statements").contentType(contentType).content(VALID_STATEMENT))
+    mvc.perform(
+            post("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .contentType(contentType)
+                .content(VALID_STATEMENT))
 
         // Then Status Is Bad Request
         .andExpect(status().isBadRequest());
@@ -88,6 +92,7 @@ class StatementControllerTest {
     // When Putting Statement
     mvc.perform(
             put("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .content(FULL_STATEMENT)
                 .contentType(MediaType.APPLICATION_JSON_VALUE)
                 .param("statementId", "04417d92-2d51-4789-92b0-62b0a1b0127b"))
@@ -103,7 +108,11 @@ class StatementControllerTest {
   void whenPostingStatementsThenStatusIsOkWithXapiHeaders(String body) throws Exception {
 
     // When Posting Statements
-    mvc.perform(post("/xapi/statements").content(body).contentType(MediaType.APPLICATION_JSON))
+    mvc.perform(
+            post("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .content(body)
+                .contentType(MediaType.APPLICATION_JSON))
 
         // Then Status Is Ok With Xapi Headers
         .andExpect(status().isOk())
@@ -116,7 +125,9 @@ class StatementControllerTest {
       throws Exception {
 
     // When Getting Statements With Positive Zero Offset
-    mvc.perform(get("/xapi/statements?since=2017-03-01T12:30:00.000+00"))
+    mvc.perform(
+            get("/xapi/statements?since=2017-03-01T12:30:00.000+00")
+                .header("X-Experience-API-Version", "1.0.3"))
 
         // Then Passes Parsed Since To Service
         .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
@@ -132,7 +143,9 @@ class StatementControllerTest {
       throws Exception {
 
     // When Getting Statements With Negative Zero Offset
-    mvc.perform(get("/xapi/statements?since=2017-03-01T12:30:00.000-00"))
+    mvc.perform(
+            get("/xapi/statements?since=2017-03-01T12:30:00.000-00")
+                .header("X-Experience-API-Version", "1.0.3"))
 
         // Then Status Is Bad Request With Xapi Headers
         .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
@@ -151,7 +164,10 @@ class StatementControllerTest {
       String parameter) throws Exception {
 
     // When Getting Statements With Unknown Or Miscapitalised Parameter
-    mvc.perform(get("/xapi/statements").param(parameter, "value"))
+    mvc.perform(
+            get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .param(parameter, "value"))
 
         // Then Rejects Without Calling Service
         .andExpect(status().isBadRequest())
@@ -168,6 +184,7 @@ class StatementControllerTest {
     // When Getting Single Statement With Filter
     mvc.perform(
             get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param(id, "04417d92-2d51-4789-92b0-62b0a1b0127b")
                 .param(filter, "value"))
 
@@ -182,6 +199,7 @@ class StatementControllerTest {
     // When Getting Statement With Both Ids
     mvc.perform(
             get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("statementId", "04417d92-2d51-4789-92b0-62b0a1b0127b")
                 .param("voidedStatementId", "676d2f88-7cf2-4aac-857f-c307a6a74c5b"))
 
@@ -199,7 +217,11 @@ class StatementControllerTest {
     when(statementService.getStatement(id)).thenReturn(Optional.empty());
 
     // When Getting Missing Statement With Representation Parameter
-    mvc.perform(get("/xapi/statements").param("statementId", id.toString()).param(parameter, value))
+    mvc.perform(
+            get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .param("statementId", id.toString())
+                .param(parameter, value))
 
         // Then Calls Single Lookup And Returns Not Found
         .andExpect(status().isNotFound());
@@ -212,6 +234,7 @@ class StatementControllerTest {
     // When Getting Missing Voided Statement
     mvc.perform(
             get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("voidedStatementId", "04417d92-2d51-4789-92b0-62b0a1b0127b")
                 .param("format", "exact")
                 .param("attachments", "false"))
@@ -228,6 +251,7 @@ class StatementControllerTest {
     // When Getting Statements With Recognised Parameters
     mvc.perform(
             get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("agent", "{\"mbox\":\"mailto:another@example.com\"}")
                 .param("verb", "https://example.com/verb")
                 .param("activity", "https://example.com/activity")
@@ -264,7 +288,8 @@ class StatementControllerTest {
       String name, String value) throws Exception {
 
     // When Getting Statements With Invalid Parameter Value
-    mvc.perform(get("/xapi/statements").param(name, value))
+    mvc.perform(
+            get("/xapi/statements").header("X-Experience-API-Version", "1.0.3").param(name, value))
 
         // Then Rejects Without Calling Service
         .andExpect(status().isBadRequest());
@@ -277,7 +302,10 @@ class StatementControllerTest {
       throws Exception {
 
     // When Heading Statements With Unknown Parameter
-    mvc.perform(head("/xapi/statements").param("unknown", "value"))
+    mvc.perform(
+            head("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .param("unknown", "value"))
 
         // Then Rejects Without Calling Service
         .andExpect(status().isBadRequest());
@@ -290,6 +318,7 @@ class StatementControllerTest {
     // When Putting Statement With Unknown Parameter
     mvc.perform(
             put("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("statementId", "04417d92-2d51-4789-92b0-62b0a1b0127b")
                 .param("unknown", "value")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -306,6 +335,7 @@ class StatementControllerTest {
     // When Posting Statement With Unknown Parameter
     mvc.perform(
             post("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("unknown", "value")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(VALID_STATEMENT))

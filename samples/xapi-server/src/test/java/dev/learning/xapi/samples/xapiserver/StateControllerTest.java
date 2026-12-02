@@ -229,6 +229,7 @@ class StateControllerTest {
     // Given Stored State
     mvc.perform(
             put(ENDPOINT)
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("activityId", ACTIVITY)
                 .param("agent", storedAgent)
                 .param("stateId", "progress")
@@ -239,6 +240,7 @@ class StateControllerTest {
     // When Getting With Equivalent Agent
     mvc.perform(
             get(ENDPOINT)
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("activityId", ACTIVITY)
                 .param("agent", queryAgent)
                 .param("stateId", "progress"))
@@ -270,6 +272,7 @@ class StateControllerTest {
         .andExpect(jsonPath("$.registered", is(true)));
     mvc.perform(
             get(ENDPOINT)
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("activityId", "https://example.com/other")
                 .param("agent", AGENT)
                 .param("stateId", "progress"))
@@ -277,6 +280,7 @@ class StateControllerTest {
         .andExpect(status().isNotFound());
     mvc.perform(
             get(ENDPOINT)
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("activityId", ACTIVITY)
                 .param("agent", "{\"mbox\":\"mailto:other@example.com\"}")
                 .param("stateId", "progress"))
@@ -586,6 +590,7 @@ class StateControllerTest {
     putJson("{}");
     mvc.perform(
             put(ENDPOINT)
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("activityId", "https://example.com/other")
                 .param("agent", AGENT)
                 .param("stateId", "progress")
@@ -594,6 +599,7 @@ class StateControllerTest {
         .andExpect(status().isNoContent());
     mvc.perform(
             put(ENDPOINT)
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("activityId", ACTIVITY)
                 .param("agent", "{\"mbox\":\"mailto:other@example.com\"}")
                 .param("stateId", "progress")
@@ -730,7 +736,7 @@ class StateControllerTest {
       MockHttpServletRequestBuilder request) throws Exception {
 
     // When Requesting State With Invalid Context
-    mvc.perform(request)
+    mvc.perform(request.header("X-Experience-API-Version", "1.0.3"))
 
         // Then Status Is Bad Request
         .andExpect(status().isBadRequest());
@@ -742,6 +748,7 @@ class StateControllerTest {
       String method, String agent) throws Exception {
     var request =
         request(HttpMethod.valueOf(method), ENDPOINT)
+            .header("X-Experience-API-Version", "1.0.3")
             .param("activityId", ACTIVITY)
             .param("agent", agent)
             .param("stateId", "progress");
@@ -766,6 +773,7 @@ class StateControllerTest {
           String method, String parameter, String value) throws Exception {
     var request =
         request(HttpMethod.valueOf(method), ENDPOINT)
+            .header("X-Experience-API-Version", "1.0.3")
             .param("activityId", parameter.equals("activityId") ? value : ACTIVITY)
             .param("agent", AGENT)
             .param("stateId", "progress");
@@ -796,6 +804,7 @@ class StateControllerTest {
     // When Putting Statement
     mvc.perform(
             put("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("statementId", id)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
@@ -809,7 +818,10 @@ class StateControllerTest {
 
         // Then Statement Remains Retrievable
         .andExpect(status().isNoContent());
-    mvc.perform(get("/xapi/statements").param("statementId", id))
+    mvc.perform(
+            get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .param("statementId", id))
         // Then Statement Remains Retrievable
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id", is(id)))
@@ -925,7 +937,10 @@ class StateControllerTest {
   }
 
   private MockHttpServletRequestBuilder context(MockHttpServletRequestBuilder request) {
-    return request.param("activityId", ACTIVITY).param("agent", AGENT);
+    return request
+        .header("X-Experience-API-Version", "1.0.3")
+        .param("activityId", ACTIVITY)
+        .param("agent", AGENT);
   }
 
   private MockHttpServletRequestBuilder document(MockHttpServletRequestBuilder request) {

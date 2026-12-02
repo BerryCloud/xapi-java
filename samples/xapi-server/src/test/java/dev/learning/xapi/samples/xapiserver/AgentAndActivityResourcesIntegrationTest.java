@@ -357,6 +357,7 @@ class AgentAndActivityResourcesIntegrationTest {
     try (var client = HttpClient.newHttpClient()) {
       var request =
           HttpRequest.newBuilder(statementUri(statement))
+              .header("X-Experience-API-Version", "1.0.3")
               .header("Content-Type", "application/json")
               .PUT(HttpRequest.BodyPublishers.ofString(statement.toString()))
               .build();
@@ -368,6 +369,7 @@ class AgentAndActivityResourcesIntegrationTest {
     try (var client = HttpClient.newHttpClient()) {
       var request =
           HttpRequest.newBuilder(URI.create(base() + "/xapi/statements"))
+              .header("X-Experience-API-Version", "1.0.3")
               .header("Content-Type", "application/json")
               .POST(HttpRequest.BodyPublishers.ofString(document))
               .build();
@@ -390,7 +392,10 @@ class AgentAndActivityResourcesIntegrationTest {
   private HttpResponse<byte[]> send(String method, URI uri) throws Exception {
     try (var client = HttpClient.newHttpClient()) {
       return client.send(
-          HttpRequest.newBuilder(uri).method(method, HttpRequest.BodyPublishers.noBody()).build(),
+          HttpRequest.newBuilder(uri)
+              .header("X-Experience-API-Version", "1.0.3")
+              .method(method, HttpRequest.BodyPublishers.noBody())
+              .build(),
           HttpResponse.BodyHandlers.ofByteArray());
     }
   }

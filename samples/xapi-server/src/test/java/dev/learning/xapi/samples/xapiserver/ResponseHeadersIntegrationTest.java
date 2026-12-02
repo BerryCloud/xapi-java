@@ -67,8 +67,13 @@ class ResponseHeadersIntegrationTest {
     var id = UUID.randomUUID();
     var request =
         method.equals("PUT")
-            ? put("/xapi/statements").param("statementId", id.toString()).content(STATEMENT)
-            : post("/xapi/statements").content("[" + STATEMENT + "]");
+            ? put("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .param("statementId", id.toString())
+                .content(STATEMENT)
+            : post("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .content("[" + STATEMENT + "]");
 
     // When Storing Statement
     var result =
@@ -93,6 +98,7 @@ class ResponseHeadersIntegrationTest {
     // Given Put And Post Statements
     mvc.perform(
             put("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("statementId", putId.toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(STATEMENT))
@@ -100,6 +106,7 @@ class ResponseHeadersIntegrationTest {
     var result =
         mvc.perform(
                 post("/xapi/statements")
+                    .header("X-Experience-API-Version", "1.0.3")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("[" + STATEMENT + "]"))
             .andExpect(status().isOk())
@@ -109,6 +116,7 @@ class ResponseHeadersIntegrationTest {
     // When Listing With Filters
     mvc.perform(
             get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("agent", "{\"mbox\":\"mailto:headers@example.com\"}")
                 .param("verb", "http://adlnet.gov/expapi/verbs/completed")
                 .param("activity", "https://example.com/header-test"))
@@ -141,9 +149,12 @@ class ResponseHeadersIntegrationTest {
     var request =
         method.equals("PUT")
             ? put("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("statementId", UUID.randomUUID().toString())
                 .content(statement)
-            : post("/xapi/statements").content("[" + statement + "]");
+            : post("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .content("[" + statement + "]");
 
     // When Storing Statement With Explicit Null
     mvc.perform(request.contentType(MediaType.APPLICATION_JSON))
@@ -165,8 +176,11 @@ class ResponseHeadersIntegrationTest {
       throws Exception {
     var request =
         missing
-            ? get("/xapi/statements").param("statementId", UUID.randomUUID().toString())
+            ? get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .param("statementId", UUID.randomUUID().toString())
             : put("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("statementId", "invalid")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(STATEMENT);
@@ -185,7 +199,7 @@ class ResponseHeadersIntegrationTest {
       throws Exception {
 
     // When Getting State Without Required Parameters
-    mvc.perform(get("/xapi/activities/state"))
+    mvc.perform(get("/xapi/activities/state").header("X-Experience-API-Version", "1.0.3"))
 
         // Then Error Includes Only Version Header
         .andExpect(status().isBadRequest())
@@ -197,7 +211,10 @@ class ResponseHeadersIntegrationTest {
 
   private void assertRetrievableThroughBoundary(UUID id) throws Exception {
     final var response =
-        mvc.perform(get("/xapi/statements").param("statementId", id.toString()))
+        mvc.perform(
+                get("/xapi/statements")
+                    .header("X-Experience-API-Version", "1.0.3")
+                    .param("statementId", id.toString()))
             .andExpect(status().isOk())
             .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
             .andReturn()

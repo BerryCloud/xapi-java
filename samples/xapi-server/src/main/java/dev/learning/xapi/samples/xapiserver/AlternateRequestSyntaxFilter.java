@@ -29,8 +29,7 @@ public class AlternateRequestSyntaxFilter extends OncePerRequestFilter {
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
-    final var path = request.getRequestURI().substring(request.getContextPath().length());
-    return !path.equals("/xapi") && !path.startsWith("/xapi/");
+    return !XapiProtocol.isXapiPath(XapiProtocol.requestPath(request));
   }
 
   @Override

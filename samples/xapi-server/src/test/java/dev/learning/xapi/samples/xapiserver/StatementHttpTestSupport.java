@@ -103,7 +103,10 @@ abstract class StatementHttpTestSupport {
   HttpResponse<byte[]> get(String query) throws Exception {
     final var path = query.startsWith("?") ? "/xapi/statements" + query : query;
     return HTTP.send(
-        HttpRequest.newBuilder(URI.create(base() + path)).GET().build(),
+        HttpRequest.newBuilder(URI.create(base() + path))
+            .header("X-Experience-API-Version", "1.0.3")
+            .GET()
+            .build(),
         HttpResponse.BodyHandlers.ofByteArray());
   }
 
