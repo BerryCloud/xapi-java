@@ -19,7 +19,7 @@ git diff --check
 ```
 
 - Add tests for new behavior and regression coverage for bug fixes. Follow the module's JUnit Jupiter and Hamcrest patterns. For a focused run, use `./mvnw -pl <module> -am test`.
-- Use Given–When–Then for test structure and for the test name or `@DisplayName`. Use Given to describe relevant existing state. If the scenario has no such state, start with When and follow with Then.
+- Use Given–When–Then for test structure and for the test name or `@DisplayName`. Reserve Given for existing system state the scenario depends on, such as a statement already stored in the LRS. Use When–Then for scenarios with no existing state, including tests that only prepare inputs for the action.
 - Keep setup, the operation under test, and assertions easy to distinguish. Prepare test inputs before `assertThrows` so its lambda calls only the operation expected to throw.
 - For public API or Javadoc changes, follow the [PR workflow](.github/workflows/maven_pull_request.yml) for the Javadoc check. For changes affecting example LRS conformance, inspect the results of the [xAPI 1.0.3 conformance workflow](.github/workflows/lrs-conformance.yml).
 - State which relevant checks you could not run and what blocked them.
