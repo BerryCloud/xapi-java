@@ -33,6 +33,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -40,6 +41,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.aop.target.HotSwappableTargetSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,14 +51,11 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-// Each scenario starts with a fresh deterministic clock and consistency tracker.
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class StatementRetrievalIntegrationTest {
 
   private static final String MBOX = "mailto:learner+page@example.com";
@@ -67,10 +67,17 @@ class StatementRetrievalIntegrationTest {
 
   @LocalServerPort private int port;
   @Autowired private TestClock clock;
+  @Autowired private StatementRepository repository;
 
   @Autowired
   @Qualifier("xapiJsonMapper")
   private ObjectMapper mapper;
+
+  @BeforeEach
+  void resetScenario() {
+    repository.deleteAll();
+    clock.reset();
+  }
 
   // Filters and pagination
 
@@ -685,13 +692,24 @@ class StatementRetrievalIntegrationTest {
   @TestConfiguration
   static class TestClock implements InstantSource {
 
-    private final AtomicReference<Instant> time =
-        new AtomicReference<>(Instant.parse("2026-01-01T12:34:56.123456789Z"));
+    private static final Instant START = Instant.parse("2026-01-01T12:34:56.123456789Z");
+    private final AtomicReference<Instant> time = new AtomicReference<>(START);
+    private final HotSwappableTargetSource consistency =
+        new HotSwappableTargetSource(new StatementConsistency(withZone(ZoneOffset.UTC)));
 
     @Bean
     @Primary
     StatementConsistency testStatementConsistency() {
-      return new StatementConsistency(withZone(ZoneOffset.UTC));
+      final var proxy = new ProxyFactory();
+      proxy.setTargetSource(consistency);
+      proxy.setProxyTargetClass(true);
+      return (StatementConsistency) proxy.getProxy();
+    }
+
+    void reset() {
+      time.set(START);
+      // Keep the injected bean while replacing its real tracker for each scenario.
+      consistency.swap(new StatementConsistency(withZone(ZoneOffset.UTC)));
     }
 
     @Override
