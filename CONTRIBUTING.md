@@ -245,7 +245,8 @@ void testStatementSerialization() throws JacksonException {
 
 #### Test Guidelines
 
-- Use JUnit 5 annotations (`@Test`, `@DisplayName`)
+- Use JUnit Jupiter and give each test a name or `@DisplayName` that describes the scenario and expected behavior.
+- Keep setup, the operation under test, and assertions easy to distinguish. Prepare inputs before `assertThrows` so its lambda calls only the operation expected to throw.
 - Use Hamcrest matchers for assertions (`assertThat`, `is`, `notNullValue`)
 - Use JSON path matchers for verifying serialization (`hasJsonPath`, `hasNoJsonPath`)
 - Ensure tests verify xAPI specification compliance
@@ -311,6 +312,8 @@ public Mono<ResponseEntity<Statement>> getStatement(GetStatementRequest request)
 4. **Create a pull request** on GitHub from your fork to the `main` branch of `BerryCloud/xapi-java`
 
 5. **Fill out the [pull request template](.github/pull_request_template.md)**. Write the **Summary** as the body of a squash commit message, explaining the motivation and significant changes. If the pull request closes an issue, use `Resolves #<number>` so GitHub closes it on merge. Remove all HTML comments from the description before creating or updating the pull request.
+
+   Keep the description limited to commit-message content. Do not include validation sections, test commands or results, manual testing instructions, labels, or other review and process details. Put all details that do not belong in the squash commit message in PR comments instead.
 
 ### Pull Request Checklist
 
