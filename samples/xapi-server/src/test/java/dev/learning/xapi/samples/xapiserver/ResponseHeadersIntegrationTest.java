@@ -17,9 +17,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
@@ -51,94 +53,147 @@ class ResponseHeadersIntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper mapper;
+  @Autowired private StatementRepository repository;
+
+  @BeforeEach
+  void clearStatements() {
+    repository.deleteAll();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PUT", "POST"})
+  void whenStoringStatementThenCommittedStatementIsWithinLaterConsistencyBoundary(String method)
+      throws Exception {
+    var id = UUID.randomUUID();
+    var request =
+        method.equals("PUT")
+            ? put("/xapi/statements").param("statementId", id.toString()).content(STATEMENT)
+            : post("/xapi/statements").content("[" + STATEMENT + "]");
+
+    // When Storing Statement
+    var result =
+        mvc.perform(request.contentType(MediaType.APPLICATION_JSON))
+
+            // Then Committed Statement Is Within Later Consistency Boundary
+            .andExpect(status().is(method.equals("PUT") ? 204 : 200))
+            .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
+            .andReturn();
+    if (method.equals("POST")) {
+      id =
+          UUID.fromString(
+              mapper.readTree(result.getResponse().getContentAsString()).get(0).asText());
+    }
+    assertRetrievableThroughBoundary(id);
+  }
 
   @Test
-  void putAndPostCommitBeforeLaterGetConsistencyBoundary() throws Exception {
-    final var putId = UUID.randomUUID();
+  void givenPutAndPostStatementsWhenListingWithFiltersThenReturnsBothCommittedStatements()
+      throws Exception {
+    var putId = UUID.randomUUID();
+    // Given Put And Post Statements
     mvc.perform(
             put("/xapi/statements")
                 .param("statementId", putId.toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(STATEMENT))
-        .andExpect(status().isNoContent())
-        .andExpect(header().string("X-Experience-API-Version", "1.0.3"));
-    assertRetrievableThroughBoundary(putId);
-
-    final var postResult =
+        .andExpect(status().isNoContent());
+    var result =
         mvc.perform(
                 post("/xapi/statements")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("[" + STATEMENT + "]"))
             .andExpect(status().isOk())
-            .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
             .andReturn();
-    final var postId =
-        UUID.fromString(
-            mapper.readTree(postResult.getResponse().getContentAsString()).get(0).asText());
-    assertRetrievableThroughBoundary(postId);
+    var postId = mapper.readTree(result.getResponse().getContentAsString()).get(0).asText();
 
+    // When Listing With Filters
     mvc.perform(
             get("/xapi/statements")
                 .param("agent", "{\"mbox\":\"mailto:headers@example.com\"}")
                 .param("verb", "http://adlnet.gov/expapi/verbs/completed")
                 .param("activity", "https://example.com/header-test"))
+
+        // Then Returns Both Committed Statements
         .andExpect(status().isOk())
-        .andExpect(
-            jsonPath(
-                "$.statements[*].id", containsInAnyOrder(putId.toString(), postId.toString())));
+        .andExpect(jsonPath("$.statements[*].id", containsInAnyOrder(putId.toString(), postId)));
   }
 
   @Test
-  void statementRequestsRejectExplicitNullsWhilePlainRequestsAcceptThem() throws Exception {
+  void whenPostingPlainRequestWithExplicitNullThenReturnsNullUsingApplicationMapper()
+      throws Exception {
+
+    // When Posting Plain Request With Explicit Null
     mvc.perform(
             post("/plain")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"nullable_value\":null}"))
+
+        // Then Returns Null Using Application Mapper
         .andExpect(status().isOk())
         .andExpect(content().json("{\"nullable_value\":null}"));
-
-    String statementWithNull = STATEMENT.replace("\"object\"", "\"result\":null,\"object\"");
-    for (var request :
-        List.of(
-            put("/xapi/statements")
-                .param("statementId", UUID.randomUUID().toString())
-                .content(statementWithNull),
-            post("/xapi/statements").content("[" + statementWithNull + "]"))) {
-      mvc.perform(request.contentType(MediaType.APPLICATION_JSON))
-          .andExpect(status().isBadRequest())
-          .andExpect(
-              result -> {
-                var exception =
-                    assertInstanceOf(
-                        HttpMessageNotReadableException.class, result.getResolvedException());
-                assertTrue(exception.getMessage().contains("null literal is not allowed"));
-              });
-    }
   }
 
-  @Test
-  void validationAndNotFoundResponsesIncludeBothHeaders() throws Exception {
-    mvc.perform(
-            put("/xapi/statements")
+  @ParameterizedTest
+  @ValueSource(strings = {"PUT", "POST"})
+  void whenStoringStatementWithExplicitNullThenRejectsWithNullValidationError(String method)
+      throws Exception {
+    var statement = STATEMENT.replace("\"object\"", "\"result\":null,\"object\"");
+    var request =
+        method.equals("PUT")
+            ? put("/xapi/statements")
+                .param("statementId", UUID.randomUUID().toString())
+                .content(statement)
+            : post("/xapi/statements").content("[" + statement + "]");
+
+    // When Storing Statement With Explicit Null
+    mvc.perform(request.contentType(MediaType.APPLICATION_JSON))
+
+        // Then Rejects With Null Validation Error
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            result -> {
+              var exception =
+                  assertInstanceOf(
+                      HttpMessageNotReadableException.class, result.getResolvedException());
+              assertTrue(exception.getMessage().contains("null literal is not allowed"));
+            });
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void whenRequestingInvalidOrMissingStatementThenErrorIncludesBothXapiHeaders(boolean missing)
+      throws Exception {
+    var request =
+        missing
+            ? get("/xapi/statements").param("statementId", UUID.randomUUID().toString())
+            : put("/xapi/statements")
                 .param("statementId", "invalid")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(STATEMENT))
-        .andExpect(status().isBadRequest())
-        .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
-        .andExpect(header().exists("X-Experience-API-Consistent-Through"));
-    mvc.perform(get("/xapi/statements").param("statementId", UUID.randomUUID().toString()))
-        .andExpect(status().isNotFound())
+                .content(STATEMENT);
+
+    // When Requesting Invalid Or Missing Statement
+    mvc.perform(request)
+
+        // Then Error Includes Both Xapi Headers
+        .andExpect(status().is(missing ? 404 : 400))
         .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
         .andExpect(header().exists("X-Experience-API-Consistent-Through"));
   }
 
   @Test
-  void stateErrorsIncludeOnlyTheVersionHeader() throws Exception {
+  void whenGettingStateWithoutRequiredParametersThenErrorIncludesOnlyVersionHeader()
+      throws Exception {
+
+    // When Getting State Without Required Parameters
     mvc.perform(get("/xapi/activities/state"))
+
+        // Then Error Includes Only Version Header
         .andExpect(status().isBadRequest())
         .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
         .andExpect(header().doesNotExist("X-Experience-API-Consistent-Through"));
   }
+
+  // Fixtures and requests
 
   private void assertRetrievableThroughBoundary(UUID id) throws Exception {
     final var response =

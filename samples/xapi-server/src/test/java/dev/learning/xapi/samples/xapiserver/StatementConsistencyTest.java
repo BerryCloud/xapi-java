@@ -15,7 +15,10 @@ import java.time.ZoneOffset;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -26,24 +29,41 @@ class StatementConsistencyTest {
   private final StatementConsistency consistency = new StatementConsistency(clock);
 
   @Test
-  void idleBoundaryAdvancesButClockRegressionCannotBackdateFutureWrites() {
+  void whenAdvancingIdleClockThenBoundaryAdvances() {
     assertEquals(START, consistency.consistentThrough());
+
+    // When Advancing Idle Clock
     clock.now = START.plusSeconds(10);
-    assertEquals(clock.now, consistency.consistentThrough());
-    clock.now = START.minusSeconds(10);
-    assertEquals(START.plusSeconds(10), consistency.consistentThrough());
-    consistency.write(
-        stored -> {
-          assertEquals(START.plusSeconds(10), stored);
-          return null;
-        });
+    final var boundary = consistency.consistentThrough();
+
+    // Then Boundary Advances
+    assertEquals(clock.now, boundary);
   }
 
   @Test
-  void laterWriteCanFinishWithoutAdvancingPastAnEarlierPendingWrite() throws Exception {
+  void givenEstablishedBoundaryWhenClockRegressesThenBoundaryAndWritesKeepEstablishedTime() {
+    // Given Established Boundary
+    assertEquals(START, consistency.consistentThrough());
+    clock.now = START.plusSeconds(10);
+    assertEquals(clock.now, consistency.consistentThrough());
+
+    // When Clock Regresses
+    clock.now = START.minusSeconds(10);
+    final var boundary = consistency.consistentThrough();
+    final var stored = consistency.write(time -> time);
+
+    // Then Boundary And Writes Keep Established Time
+    assertEquals(START.plusSeconds(10), boundary);
+    assertEquals(START.plusSeconds(10), stored);
+  }
+
+  @Test
+  void givenEarlierPendingWriteWhenLaterWriteCompletesThenBoundaryWaitsForEarlierWrite()
+      throws Exception {
     final var started = new CountDownLatch(1);
     final var finish = new CountDownLatch(1);
     try (var executor = Executors.newSingleThreadExecutor()) {
+      // Given Earlier Pending Write
       final var first =
           executor.submit(
               () ->
@@ -61,26 +81,33 @@ class StatementConsistencyTest {
       try {
         assertTrue(started.await(5, TimeUnit.SECONDS));
         clock.now = START.plusSeconds(1);
-        consistency.write(
-            stored -> {
-              assertEquals(clock.now, stored);
-              return null;
-            });
+
+        // When Later Write Completes
+        final var later = consistency.write(stored -> stored);
+
+        // Then Boundary Waits For Earlier Write
+        assertEquals(clock.now, later);
         assertEquals(START, consistency.consistentThrough());
       } finally {
         finish.countDown();
       }
       assertEquals(START, first.get(5, TimeUnit.SECONDS));
+
       assertEquals(clock.now, consistency.consistentThrough());
     }
   }
 
   @Test
-  void writesWithIdenticalTimestampsAreTrackedSeparately() {
+  void givenPendingWriteWhenSameTimestampWriteCompletesThenBoundaryWaitsForPendingWrite() {
+    // Given Pending Write
     consistency.write(
         first -> {
+
+          // When Same Timestamp Write Completes
           consistency.write(second -> null);
           clock.now = START.plusSeconds(1);
+
+          // Then Boundary Waits For Pending Write
           assertEquals(START, consistency.consistentThrough());
           return null;
         });
@@ -88,38 +115,42 @@ class StatementConsistencyTest {
   }
 
   @Test
-  void failedWriteDoesNotLeaveTheBoundaryStuck() {
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            consistency.write(
-                stored -> {
-                  clock.now = START.plusSeconds(1);
-                  assertEquals(START, consistency.consistentThrough());
-                  throw new IllegalStateException("Storage failed");
-                }));
+  void whenWriteFailsThenBoundaryAdvancesAfterFailure() {
+    Function<Instant, Void> failedWrite =
+        stored -> {
+          clock.now = START.plusSeconds(1);
+          assertEquals(START, consistency.consistentThrough());
+          throw new IllegalStateException("Storage failed");
+        };
+
+    // When Write Fails
+    // Then Boundary Advances After Failure
+    assertThrows(IllegalStateException.class, () -> consistency.write(failedWrite));
     assertEquals(clock.now, consistency.consistentThrough());
   }
 
-  @Test
-  void enclosingTransactionKeepsWritePendingUntilCommitOrRollback() {
-    for (int status :
-        new int[] {
-          TransactionSynchronization.STATUS_COMMITTED, TransactionSynchronization.STATUS_ROLLED_BACK
-        }) {
-      clock.now = START;
-      final var tracker = new StatementConsistency(clock);
-      TransactionSynchronizationManager.initSynchronization();
-      try {
-        tracker.write(stored -> null);
-        clock.now = START.plusSeconds(1);
-        assertEquals(START, tracker.consistentThrough());
-        TransactionSynchronizationManager.getSynchronizations()
-            .forEach(synchronization -> synchronization.afterCompletion(status));
-        assertEquals(clock.now, tracker.consistentThrough());
-      } finally {
-        TransactionSynchronizationManager.clearSynchronization();
-      }
+  @ParameterizedTest
+  @ValueSource(
+      ints = {
+        TransactionSynchronization.STATUS_COMMITTED,
+        TransactionSynchronization.STATUS_ROLLED_BACK
+      })
+  void givenPendingTransactionWhenTransactionCompletesThenBoundaryAdvances(int status) {
+    // Given Pending Transaction
+    TransactionSynchronizationManager.initSynchronization();
+    try {
+      consistency.write(stored -> null);
+      clock.now = START.plusSeconds(1);
+      assertEquals(START, consistency.consistentThrough());
+
+      // When Transaction Completes
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(synchronization -> synchronization.afterCompletion(status));
+
+      // Then Boundary Advances
+      assertEquals(clock.now, consistency.consistentThrough());
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
     }
   }
 

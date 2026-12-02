@@ -27,8 +27,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,48 +65,66 @@ class StateControllerTest {
     repository.deleteAll();
   }
 
-  @Test
-  void putPreservesBinaryContentsAndMediaType() throws Exception {
-    byte[] bytes = {0, 1, -1, 42};
-    String contentType = "application/octet-stream;charset=UTF-8";
-    mvc.perform(
-            context(put(ENDPOINT))
-                .param("stateId", "progress")
-                .contentType(contentType)
-                .content(bytes))
-        .andExpect(status().isNoContent());
+  // Document contents
 
+  @ParameterizedTest
+  @MethodSource("stateContents")
+  void whenPuttingStateThenPreservesContentsAndMediaType(
+      byte[] bytes, String type, String expectedType) throws Exception {
+    var request = document(put(ENDPOINT)).content(bytes);
+    if (type != null) {
+      request.contentType(type);
+    }
+
+    // When Putting State
+    mvc.perform(request)
+
+        // Then Preserves Contents And Media Type
+        .andExpect(status().isNoContent());
     mvc.perform(document(get(ENDPOINT)))
+
+        // Then Preserves Contents And Media Type
         .andExpect(status().isOk())
         .andExpect(content().bytes(bytes))
-        .andExpect(content().contentType(contentType))
+        .andExpect(content().contentType(expectedType))
         .andExpect(header().string(HttpHeaders.ETAG, StateService.etag(bytes)))
         .andExpect(header().exists(HttpHeaders.LAST_MODIFIED));
   }
 
   @Test
-  void putReplacesAnExistingDocumentWithoutRequiringPreconditions() throws Exception {
+  void givenStoredStateWhenPuttingWithoutPreconditionsThenReplacesDocument() throws Exception {
+    // Given Stored State
     putJson("{\"old\":true}");
+
+    // When Putting Without Preconditions
     putJson("{\"new\":true}");
     mvc.perform(document(get(ENDPOINT)))
+
+        // Then Replaces Document
         .andExpect(jsonPath("$.new", is(true)))
         .andExpect(jsonPath("$.old").doesNotExist());
     assertEquals(1, repository.count());
   }
 
   @Test
-  void postCreatesThenMergesOnlyTopLevelProperties() throws Exception {
+  void givenStoredJsonStateWhenPostingJsonThenMergesOnlyTopLevelProperties() throws Exception {
+    // Given Stored Json State
     mvc.perform(
             document(post(ENDPOINT))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"keep\":1,\"nested\":{\"old\":true},\"change\":1}"))
         .andExpect(status().isNoContent());
+
+    // When Posting Json
     mvc.perform(
             document(post(ENDPOINT))
                 .contentType("application/json;charset=UTF-8")
                 .content("{\"nested\":{\"new\":true},\"change\":2,\"added\":null}"))
+
+        // Then Merges Only Top Level Properties
         .andExpect(status().isNoContent());
     mvc.perform(document(get(ENDPOINT)))
+        // Then Merges Only Top Level Properties
         .andExpect(jsonPath("$.keep", is(1)))
         .andExpect(jsonPath("$.change", is(2)))
         .andExpect(jsonPath("$.nested.new", is(true)))
@@ -108,85 +133,125 @@ class StateControllerTest {
             content().json("{\"keep\":1,\"nested\":{\"new\":true},\"change\":2,\"added\":null}"));
   }
 
-  @Test
-  void invalidPostDoesNotChangeTheExistingDocument() throws Exception {
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = ';',
+      textBlock =
+          """
+      application/json;[]
+      application/json;null
+      application/json;42
+      application/json;{
+      application/json;{} {}
+      text/plain;{}
+      """)
+  void givenStoredStateWhenPostingInvalidMergeThenRejectsAndPreservesDocument(
+      String type, String body) throws Exception {
     String original = "{\"keep\":true}";
+    // Given Stored State
     putJson(original);
-    for (String invalid : new String[] {"[]", "null", "42", "{", "{} {}"}) {
-      mvc.perform(document(post(ENDPOINT)).contentType(MediaType.APPLICATION_JSON).content(invalid))
-          .andExpect(status().isBadRequest());
-    }
-    mvc.perform(document(post(ENDPOINT)).contentType(MediaType.TEXT_PLAIN).content("{}"))
+
+    // When Posting Invalid Merge
+    mvc.perform(document(post(ENDPOINT)).contentType(type).content(body))
+
+        // Then Rejects And Preserves Document
         .andExpect(status().isBadRequest());
-    mvc.perform(document(get(ENDPOINT))).andExpect(content().string(original));
+    mvc.perform(document(get(ENDPOINT)))
+
+        // Then Rejects And Preserves Document
+        .andExpect(content().string(original));
   }
 
   @Test
-  void postCannotMergeIntoANonJsonDocument() throws Exception {
+  void givenStoredTextStateWhenPostingJsonThenRejectsAndPreservesDocument() throws Exception {
+    // Given Stored Text State
     mvc.perform(document(put(ENDPOINT)).contentType(MediaType.TEXT_PLAIN).content("original"))
         .andExpect(status().isNoContent());
+
+    // When Posting Json
     mvc.perform(document(post(ENDPOINT)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+
+        // Then Rejects And Preserves Document
         .andExpect(status().isBadRequest());
-    mvc.perform(document(get(ENDPOINT))).andExpect(content().string("original"));
-  }
-
-  @Test
-  void putAllowsEmptyDocumentsAndDefaultsToBinaryContentType() throws Exception {
-    mvc.perform(document(put(ENDPOINT))).andExpect(status().isNoContent());
     mvc.perform(document(get(ENDPOINT)))
-        .andExpect(status().isOk())
-        .andExpect(content().bytes(new byte[0]))
-        .andExpect(content().contentType(MediaType.APPLICATION_OCTET_STREAM));
+        // Then Rejects And Preserves Document
+        .andExpect(content().string("original"));
   }
 
   @Test
-  void missingStateReturnsNotFoundAndDeleteIsIdempotent() throws Exception {
-    mvc.perform(document(get(ENDPOINT))).andExpect(status().isNotFound());
-    mvc.perform(document(delete(ENDPOINT))).andExpect(status().isNoContent());
+  void whenGettingMissingStateThenStatusIsNotFound() throws Exception {
+
+    // When Getting Missing State
+    mvc.perform(document(get(ENDPOINT)))
+
+        // Then Status Is Not Found
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void whenDeletingMissingStateThenStatusIsNoContent() throws Exception {
+
+    // When Deleting Missing State
+    mvc.perform(document(delete(ENDPOINT)))
+
+        // Then Status Is No Content
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void givenStoredStateWhenDeletingStateThenStateIsNotFound() throws Exception {
+    // Given Stored State
     putJson("{}");
-    mvc.perform(document(delete(ENDPOINT))).andExpect(status().isNoContent());
-    mvc.perform(document(get(ENDPOINT))).andExpect(status().isNotFound());
+
+    // When Deleting State
+    mvc.perform(document(delete(ENDPOINT)))
+
+        // Then State Is Not Found
+        .andExpect(status().isNoContent());
+    mvc.perform(document(get(ENDPOINT)))
+
+        // Then State Is Not Found
+        .andExpect(status().isNotFound());
   }
 
-  @Test
-  void agentNamesObjectTypeAndPropertyOrderDoNotChangeIdentity() throws Exception {
-    putJson("{\"saved\":true}");
-    mvc.perform(
-            get(ENDPOINT)
-                .param("activityId", ACTIVITY)
-                .param("stateId", "progress")
-                .param(
-                    "agent",
-                    "{\"name\":\"Renamed"
-                        + " learner\",\"objectType\":\"Agent\",\"mbox\":\"mailto:learner@example.com\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.saved", is(true)));
-  }
+  // State identity and registration
 
-  @Test
-  void accountIdentityDoesNotDependOnPropertyOrder() throws Exception {
-    String first = "{\"account\":{\"homePage\":\"https://example.com\",\"name\":\"user\"}}";
-    String second =
-        "{\"name\":\"Display"
-            + " name\",\"account\":{\"name\":\"user\",\"homePage\":\"https://example.com\"}}";
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = ';',
+      textBlock =
+          """
+      {"mbox":"mailto:learner@example.com"};{"name":"Renamed learner","objectType":"Agent","mbox":"mailto:learner@example.com"};{"saved":true}
+      {"account":{"homePage":"https://example.com","name":"user"}};{"name":"Display name","account":{"name":"user","homePage":"https://example.com"}};{}
+      """)
+  void givenStoredStateWhenGettingWithEquivalentAgentThenReturnsDocument(
+      String storedAgent, String queryAgent, String body) throws Exception {
+    // Given Stored State
     mvc.perform(
             put(ENDPOINT)
                 .param("activityId", ACTIVITY)
-                .param("agent", first)
+                .param("agent", storedAgent)
                 .param("stateId", "progress")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{}"))
+                .content(body))
         .andExpect(status().isNoContent());
+
+    // When Getting With Equivalent Agent
     mvc.perform(
             get(ENDPOINT)
                 .param("activityId", ACTIVITY)
-                .param("agent", second)
+                .param("agent", queryAgent)
                 .param("stateId", "progress"))
-        .andExpect(status().isOk());
+
+        // Then Returns Document
+        .andExpect(status().isOk())
+        .andExpect(content().json(body));
   }
 
   @Test
-  void stateDocumentsAreIsolatedByActivityAgentAndRegistration() throws Exception {
+  void givenStatesInDifferentContextsWhenGettingStateThenReturnsOnlyMatchingDocument()
+      throws Exception {
+    // Given States In Different Contexts
     putJson("{\"unregistered\":true}");
     mvc.perform(
             document(put(ENDPOINT))
@@ -194,26 +259,81 @@ class StateControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"registered\":true}"))
         .andExpect(status().isNoContent());
-    mvc.perform(document(get(ENDPOINT))).andExpect(jsonPath("$.unregistered", is(true)));
+
+    // When Getting State
+    mvc.perform(document(get(ENDPOINT)))
+        // Then Returns Only Matching Document
+        .andExpect(jsonPath("$.unregistered", is(true)));
     mvc.perform(document(get(ENDPOINT)).param("registration", REGISTRATION))
+
+        // Then Returns Only Matching Document
         .andExpect(jsonPath("$.registered", is(true)));
     mvc.perform(
             get(ENDPOINT)
                 .param("activityId", "https://example.com/other")
                 .param("agent", AGENT)
                 .param("stateId", "progress"))
+        // Then Returns Only Matching Document
         .andExpect(status().isNotFound());
     mvc.perform(
             get(ENDPOINT)
                 .param("activityId", ACTIVITY)
                 .param("agent", "{\"mbox\":\"mailto:other@example.com\"}")
                 .param("stateId", "progress"))
+        // Then Returns Only Matching Document
         .andExpect(status().isNotFound());
   }
 
   @Test
-  void listAndBulkDeleteRespectRegistrationFilters() throws Exception {
-    putJson("{}");
+  void givenStatesWithDifferentRegistrationsWhenListingStatesThenReturnsOnlyMatchingRegistration()
+      throws Exception {
+    // Given States With Different Registrations
+    putRegisteredAndUnregisteredStates();
+
+    // When Listing States
+    mvc.perform(context(get(ENDPOINT)))
+
+        // Then Returns Only Matching Registration
+        .andExpect(content().json("[\"progress\"]"))
+        .andExpect(header().exists(HttpHeaders.ETAG))
+        .andExpect(header().exists(HttpHeaders.LAST_MODIFIED));
+    mvc.perform(context(get(ENDPOINT)).param("registration", REGISTRATION))
+
+        // Then Returns Only Matching Registration
+        .andExpect(content().json("[\"registered\"]"));
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {StateKey.DEFAULT_REGISTRATION})
+  void
+      givenStatesWithDifferentRegistrationsWhenBulkDeletingDefaultRegistrationThenPreservesRegisteredState(
+          String registration) throws Exception {
+    var request = context(delete(ENDPOINT));
+    if (registration != null) {
+      request.param("registration", registration);
+    }
+    // Given States With Different Registrations
+    putRegisteredAndUnregisteredStates();
+
+    // When Bulk Deleting Default Registration
+    mvc.perform(request)
+
+        // Then Preserves Registered State
+        .andExpect(status().isNoContent());
+    mvc.perform(context(get(ENDPOINT)))
+
+        // Then Preserves Registered State
+        .andExpect(content().json("[]"));
+    mvc.perform(context(get(ENDPOINT)).param("registration", REGISTRATION))
+
+        // Then Preserves Registered State
+        .andExpect(content().json("[\"registered\"]"));
+  }
+
+  @Test
+  void givenRegisteredStateWhenBulkDeletingRegistrationThenListingIsEmpty() throws Exception {
+    // Given Registered State
     mvc.perform(
             context(put(ENDPOINT))
                 .param("stateId", "registered")
@@ -221,64 +341,136 @@ class StateControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}"))
         .andExpect(status().isNoContent());
-    mvc.perform(context(get(ENDPOINT)))
-        .andExpect(content().json("[\"progress\"]"))
-        .andExpect(header().exists(HttpHeaders.ETAG))
-        .andExpect(header().exists(HttpHeaders.LAST_MODIFIED));
-    mvc.perform(context(get(ENDPOINT)).param("registration", REGISTRATION))
-        .andExpect(content().json("[\"registered\"]"));
-    mvc.perform(context(delete(ENDPOINT))).andExpect(status().isNoContent());
-    mvc.perform(context(get(ENDPOINT))).andExpect(content().json("[]"));
-    mvc.perform(context(get(ENDPOINT)).param("registration", REGISTRATION))
-        .andExpect(content().json("[\"registered\"]"));
-    mvc.perform(context(delete(ENDPOINT)).param("registration", StateKey.DEFAULT_REGISTRATION))
-        .andExpect(status().isNoContent());
-    mvc.perform(context(get(ENDPOINT)).param("registration", REGISTRATION))
-        .andExpect(content().json("[\"registered\"]"));
+
+    // When Bulk Deleting Registration
     mvc.perform(context(delete(ENDPOINT)).param("registration", REGISTRATION))
+
+        // Then Listing Is Empty
         .andExpect(status().isNoContent());
     mvc.perform(context(get(ENDPOINT)).param("registration", REGISTRATION))
+
+        // Then Listing Is Empty
         .andExpect(content().json("[]"));
   }
 
   @Test
-  void omittedEmptyAndNilRegistrationsAddressTheSameDocument() throws Exception {
+  void whenPuttingStateWithEmptyRegistrationThenStoresNilRegistration() throws Exception {
+
+    // When Putting State With Empty Registration
     mvc.perform(
             document(put(ENDPOINT))
                 .param("registration", "")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"original\":true}"))
+
+        // Then Stores Nil Registration
         .andExpect(status().isNoContent());
     assertEquals(
         StateKey.NIL_REGISTRATION, repository.findAll().getFirst().getId().getRegistration());
-    mvc.perform(document(get(ENDPOINT))).andExpect(content().json("{\"original\":true}"));
-    mvc.perform(document(get(ENDPOINT)).param("registration", StateKey.DEFAULT_REGISTRATION))
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {StateKey.DEFAULT_REGISTRATION})
+  void givenStateWithEmptyRegistrationWhenGettingDefaultRegistrationThenReturnsSameDocument(
+      String registration) throws Exception {
+    var request = document(get(ENDPOINT));
+    if (registration != null) {
+      request.param("registration", registration);
+    }
+    // Given State With Empty Registration
+    putEmptyRegistrationState();
+
+    // When Getting Default Registration
+    mvc.perform(request)
+
+        // Then Returns Same Document
         .andExpect(content().json("{\"original\":true}"));
+  }
+
+  @Test
+  void givenStateWithEmptyRegistrationWhenPostingNilRegistrationThenMergesSameDocument()
+      throws Exception {
+    // Given State With Empty Registration
+    putEmptyRegistrationState();
+
+    // When Posting Nil Registration
+    mvc.perform(
+            document(post(ENDPOINT))
+                .param("registration", StateKey.DEFAULT_REGISTRATION)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"merged\":true}"))
+
+        // Then Merges Same Document
+        .andExpect(status().isNoContent());
+    mvc.perform(document(get(ENDPOINT)).param("registration", ""))
+
+        // Then Merges Same Document
+        .andExpect(content().json("{\"original\":true,\"merged\":true}"));
+  }
+
+  @Test
+  void givenMergedDefaultStateWhenPuttingNilRegistrationThenReplacesSameDocument()
+      throws Exception {
+    // Given Merged Default State
+    putEmptyRegistrationState();
     mvc.perform(
             document(post(ENDPOINT))
                 .param("registration", StateKey.DEFAULT_REGISTRATION)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"merged\":true}"))
         .andExpect(status().isNoContent());
-    mvc.perform(document(get(ENDPOINT)).param("registration", ""))
-        .andExpect(content().json("{\"original\":true,\"merged\":true}"));
+
+    // When Putting Nil Registration
     mvc.perform(
             document(put(ENDPOINT))
                 .param("registration", StateKey.DEFAULT_REGISTRATION)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"replaced\":true}"))
+
+        // Then Replaces Same Document
         .andExpect(status().isNoContent());
     assertEquals(1, repository.count());
-    mvc.perform(context(get(ENDPOINT)).param("registration", StateKey.DEFAULT_REGISTRATION))
-        .andExpect(content().json("[\"progress\"]"));
-    mvc.perform(document(delete(ENDPOINT)).param("registration", StateKey.DEFAULT_REGISTRATION))
-        .andExpect(status().isNoContent());
-    mvc.perform(document(get(ENDPOINT))).andExpect(status().isNotFound());
+    mvc.perform(document(get(ENDPOINT)))
+
+        // Then Replaces Same Document
+        .andExpect(content().json("{\"replaced\":true}"));
   }
 
   @Test
-  void compositeKeyPreservesLongDistinctStateIds() throws Exception {
+  void givenStateWithEmptyRegistrationWhenListingNilRegistrationThenReturnsDefaultStateId()
+      throws Exception {
+    // Given State With Empty Registration
+    putEmptyRegistrationState();
+
+    // When Listing Nil Registration
+    mvc.perform(context(get(ENDPOINT)).param("registration", StateKey.DEFAULT_REGISTRATION))
+
+        // Then Returns Default State Id
+        .andExpect(content().json("[\"progress\"]"));
+  }
+
+  @Test
+  void givenStateWithEmptyRegistrationWhenDeletingNilRegistrationThenDefaultStateIsNotFound()
+      throws Exception {
+    // Given State With Empty Registration
+    putEmptyRegistrationState();
+
+    // When Deleting Nil Registration
+    mvc.perform(document(delete(ENDPOINT)).param("registration", StateKey.DEFAULT_REGISTRATION))
+
+        // Then Default State Is Not Found
+        .andExpect(status().isNoContent());
+    mvc.perform(document(get(ENDPOINT)))
+
+        // Then Default State Is Not Found
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void givenStatesWithLongDistinctIdsWhenGettingStatesThenReturnsBothDocuments() throws Exception {
     String prefix = "state".repeat(256);
+    // Given States With Long Distinct Ids
     for (String suffix : new String[] {"first", "second"}) {
       mvc.perform(
               context(put(ENDPOINT))
@@ -287,24 +479,34 @@ class StateControllerTest {
                   .content(suffix))
           .andExpect(status().isNoContent());
     }
+
     assertEquals(2, repository.count());
+
+    // When Getting States
     for (String suffix : new String[] {"first", "second"}) {
       mvc.perform(context(get(ENDPOINT)).param("stateId", prefix + suffix))
+          // Then Returns Both Documents
           .andExpect(status().isOk())
           .andExpect(content().string(suffix));
     }
-    mvc.perform(context(get(ENDPOINT))).andExpect(jsonPath("$", hasSize(2)));
+    mvc.perform(context(get(ENDPOINT)))
+        // Then Returns Both Documents
+        .andExpect(jsonPath("$", hasSize(2)));
   }
 
+  // Persistence queries
+
   @Test
-  void listingDoesNotLoadDocumentContents() throws Exception {
+  void givenLargeStateWhenListingStatesThenQueriesMetadataWithoutContents() throws Exception {
     byte[] contents = new byte[1024 * 1024];
+    // Given Large State
     mvc.perform(
             document(put(ENDPOINT))
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .content(contents))
         .andExpect(status().isNoContent());
 
+    // When Listing States
     var selects =
         sqlFor(
                 context(get(ENDPOINT)),
@@ -315,15 +517,21 @@ class StateControllerTest {
             .stream()
             .filter(sql -> sql.contains("select"))
             .toList();
+
+    // Then Queries Metadata Without Contents
     assertFalse(selects.isEmpty(), "Listing must execute a database query");
     assertTrue(
         selects.stream().noneMatch(sql -> sql.contains("contents")),
         "Listing must not select document contents or load full entities");
   }
 
-  @Test
-  void bulkDeleteUsesOneStatementWithoutReadingDocuments() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void
+      givenStatesWithDifferentRegistrationsWhenBulkDeletingThenUsesSingleDeleteWithoutReadingDocuments(
+          boolean registered) throws Exception {
     byte[] contents = new byte[1024 * 1024];
+    // Given States With Different Registrations
     for (String stateId : new String[] {"first", "second"}) {
       mvc.perform(
               context(put(ENDPOINT))
@@ -334,35 +542,47 @@ class StateControllerTest {
           .andExpect(status().isNoContent());
     }
     putJson("{}");
-
-    var registeredDelete =
-        sqlFor(
-            context(delete(ENDPOINT)).param("registration", REGISTRATION), status().isNoContent());
-    assertEquals(1, registeredDelete.size(), "Bulk deletion must use a single database statement");
-    assertTrue(registeredDelete.getFirst().contains("delete"));
-    assertFalse(registeredDelete.getFirst().contains("select"));
-    mvc.perform(context(get(ENDPOINT))).andExpect(content().json("[\"progress\"]"));
-
-    var unregisteredDelete = sqlFor(context(delete(ENDPOINT)), status().isNoContent());
-    assertEquals(1, unregisteredDelete.size());
-    assertTrue(unregisteredDelete.getFirst().contains("delete"));
-    assertFalse(unregisteredDelete.getFirst().contains("select"));
-    mvc.perform(context(get(ENDPOINT))).andExpect(content().json("[]"));
-  }
-
-  @Test
-  void bulkDeleteRejectsPreconditionsWithoutTouchingTheDatabase() throws Exception {
-    putJson("{}");
-    for (String header : new String[] {HttpHeaders.IF_MATCH, HttpHeaders.IF_NONE_MATCH}) {
-      var statements =
-          sqlFor(context(delete(ENDPOINT)).header(header, "*"), status().isBadRequest());
-      assertTrue(statements.isEmpty(), "Invalid bulk deletion must not access stored documents");
+    var request = context(delete(ENDPOINT));
+    if (registered) {
+      request.param("registration", REGISTRATION);
+    } else {
+      mvc.perform(context(delete(ENDPOINT)).param("registration", REGISTRATION))
+          .andExpect(status().isNoContent());
     }
-    mvc.perform(document(get(ENDPOINT))).andExpect(content().json("{}"));
+
+    // When Bulk Deleting
+    var statements = sqlFor(request, status().isNoContent());
+
+    // Then Uses Single Delete Without Reading Documents
+    assertEquals(1, statements.size(), "Bulk deletion must use a single database statement");
+    assertTrue(statements.getFirst().contains("delete"));
+    assertFalse(statements.getFirst().contains("select"));
+    mvc.perform(context(get(ENDPOINT)))
+
+        // Then Uses Single Delete Without Reading Documents
+        .andExpect(content().json(registered ? "[\"progress\"]" : "[]"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {HttpHeaders.IF_MATCH, HttpHeaders.IF_NONE_MATCH})
+  void givenStoredStateWhenBulkDeletingWithPreconditionThenRejectsWithoutAccessingDatabase(
+      String header) throws Exception {
+    // Given Stored State
+    putJson("{}");
+
+    // When Bulk Deleting With Precondition
+    var statements = sqlFor(context(delete(ENDPOINT)).header(header, "*"), status().isBadRequest());
+
+    // Then Rejects Without Accessing Database
+    assertTrue(statements.isEmpty(), "Invalid bulk deletion must not access stored documents");
+    mvc.perform(document(get(ENDPOINT)))
+        // Then Rejects Without Accessing Database
+        .andExpect(content().json("{}"));
   }
 
   @Test
-  void bulkDeleteDoesNotAffectOtherContexts() throws Exception {
+  void givenStatesInDifferentContextsWhenBulkDeletingThenPreservesOtherContexts() throws Exception {
+    // Given States In Different Contexts
     putJson("{}");
     mvc.perform(
             put(ENDPOINT)
@@ -380,162 +600,200 @@ class StateControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}"))
         .andExpect(status().isNoContent());
-    mvc.perform(context(delete(ENDPOINT))).andExpect(status().isNoContent());
+
+    // When Bulk Deleting
+    mvc.perform(context(delete(ENDPOINT)))
+        // Then Preserves Other Contexts
+        .andExpect(status().isNoContent());
+
     assertEquals(2, repository.count());
   }
 
-  @Test
-  void sinceFilterIsExclusive() throws Exception {
+  @ParameterizedTest
+  @CsvSource({"0,0", "-1,1"})
+  void givenStateWithKnownUpdateTimeWhenListingSinceBoundaryThenUsesExclusiveNanosecondPrecision(
+      int offset, int count) throws Exception {
+    // Given State With Known Update Time
     putJson("{}");
     Instant updated = Instant.parse("2026-01-01T12:00:00Z");
     var state = repository.findAll().getFirst();
     state.setUpdated(updated);
     repository.saveAndFlush(state);
-    mvc.perform(context(get(ENDPOINT)).param("since", updated.toString()))
-        .andExpect(jsonPath("$", hasSize(0)));
-    mvc.perform(context(get(ENDPOINT)).param("since", updated.minusNanos(1).toString()))
-        .andExpect(content().json("[\"progress\"]"));
+    var request = context(get(ENDPOINT)).param("since", updated.plusNanos(offset).toString());
+
+    // When Listing Since Boundary
+    mvc.perform(request)
+
+        // Then Uses Exclusive Nanosecond Precision
+        .andExpect(jsonPath("$", hasSize(count)))
+        .andExpect(content().json(count == 0 ? "[]" : "[\"progress\"]"));
   }
 
-  @Test
-  void conditionalWritesRejectStaleTagsAndPreserveTheDocument() throws Exception {
+  // Conditional requests
+
+  @ParameterizedTest
+  @CsvSource({"PUT,If-Match", "POST,If-Match", "DELETE,If-Match", "PUT,If-None-Match"})
+  void givenStoredStateWhenWritingWithFailedPreconditionThenRejectsAndPreservesDocument(
+      String method, String header) throws Exception {
+    var value = header.equals(HttpHeaders.IF_MATCH) ? "\"stale\"" : "*";
+    // Given Stored State
     putJson("{\"original\":true}");
-    for (var request :
-        new MockHttpServletRequestBuilder[] {put(ENDPOINT), post(ENDPOINT), delete(ENDPOINT)}) {
-      mvc.perform(
-              document(request)
-                  .header(HttpHeaders.IF_MATCH, "\"stale\"")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content("{}"))
-          .andExpect(status().isPreconditionFailed());
-    }
+
+    // When Writing With Failed Precondition
     mvc.perform(
-            document(put(ENDPOINT))
-                .header(HttpHeaders.IF_NONE_MATCH, "*")
+            document(request(HttpMethod.valueOf(method), ENDPOINT))
+                .header(header, value)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}"))
+
+        // Then Rejects And Preserves Document
         .andExpect(status().isPreconditionFailed());
-    mvc.perform(document(get(ENDPOINT))).andExpect(jsonPath("$.original", is(true)));
+    mvc.perform(document(get(ENDPOINT)))
+
+        // Then Rejects And Preserves Document
+        .andExpect(jsonPath("$.original", is(true)));
   }
 
   @Test
-  void conditionalCreateUpdateAndDeleteAcceptCurrentTags() throws Exception {
+  void whenConditionallyCreatingStateThenStatusIsNoContent() throws Exception {
+
+    // When Conditionally Creating State
     mvc.perform(
             document(put(ENDPOINT))
                 .header(HttpHeaders.IF_NONE_MATCH, "*")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}"))
+
+        // Then Status Is No Content
         .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void givenStoredStateWhenPuttingWithMatchingTagInListThenUpdatesDocument() throws Exception {
+    // Given Stored State
+    putJson("{}");
     String tag =
         mvc.perform(document(get(ENDPOINT))).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+    // When Putting With Matching Tag In List
     mvc.perform(
             document(put(ENDPOINT))
                 .header(HttpHeaders.IF_MATCH, "\"other\", " + tag)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"updated\":true}"))
+
+        // Then Updates Document
         .andExpect(status().isNoContent());
-    String newTag =
+    mvc.perform(document(get(ENDPOINT)))
+
+        // Then Updates Document
+        .andExpect(content().json("{\"updated\":true}"));
+  }
+
+  @Test
+  void givenUpdatedStateWhenDeletingWithCurrentTagThenStatusIsNoContent() throws Exception {
+    // Given Updated State
+    putJson("{}");
+    putJson("{\"updated\":true}");
+    String tag =
         mvc.perform(document(get(ENDPOINT))).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
-    mvc.perform(document(delete(ENDPOINT)).header(HttpHeaders.IF_MATCH, newTag))
+
+    // When Deleting With Current Tag
+    mvc.perform(document(delete(ENDPOINT)).header(HttpHeaders.IF_MATCH, tag))
+
+        // Then Status Is No Content
         .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void givenDeletedStateWhenPuttingWithWildcardMatchThenPreconditionFails() throws Exception {
+    // Given Deleted State
+    putJson("{}");
+    mvc.perform(document(delete(ENDPOINT))).andExpect(status().isNoContent());
+
+    // When Putting With Wildcard Match
     mvc.perform(
             document(put(ENDPOINT))
                 .header(HttpHeaders.IF_MATCH, "*")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}"))
+
+        // Then Precondition Fails
         .andExpect(status().isPreconditionFailed());
   }
 
-  @Test
-  void invalidContextsAndMissingParametersReturnBadRequest() throws Exception {
-    mvc.perform(get(ENDPOINT).param("agent", AGENT)).andExpect(status().isBadRequest());
-    mvc.perform(get(ENDPOINT).param("activityId", ACTIVITY)).andExpect(status().isBadRequest());
-    mvc.perform(context(put(ENDPOINT)).content("{}")).andExpect(status().isBadRequest());
-    mvc.perform(get(ENDPOINT).param("activityId", "relative").param("agent", AGENT))
-        .andExpect(status().isBadRequest());
-    for (String agent :
-        new String[] {
-          "{",
-          "null",
-          "{}",
-          "{\"name\":\"No identifier\"}",
-          "{\"mbox\":\"invalid\"}",
-          "{\"mbox\":\"mailto:a@example.com\",\"openid\":\"https://example.com\"}"
-        }) {
-      mvc.perform(get(ENDPOINT).param("activityId", ACTIVITY).param("agent", agent))
-          .andExpect(status().isBadRequest());
-    }
-    mvc.perform(context(get(ENDPOINT)).param("registration", "not-a-uuid"))
-        .andExpect(status().isBadRequest());
-    mvc.perform(context(get(ENDPOINT)).param("since", "not-a-timestamp"))
-        .andExpect(status().isBadRequest());
-    mvc.perform(document(get(ENDPOINT)).param("since", Instant.now().toString()))
+  // Request validation
+
+  @ParameterizedTest
+  @MethodSource("invalidStateRequests")
+  void whenRequestingStateWithInvalidContextThenStatusIsBadRequest(
+      MockHttpServletRequestBuilder request) throws Exception {
+
+    // When Requesting State With Invalid Context
+    mvc.perform(request)
+
+        // Then Status Is Bad Request
         .andExpect(status().isBadRequest());
   }
 
-  @Test
-  void allStateMethodsRejectInvalidAgentParametersWithoutChangingDocuments() throws Exception {
+  @ParameterizedTest
+  @MethodSource("invalidAgents")
+  void givenStoredStateWhenRequestingStateWithInvalidAgentThenRejectsAndPreservesDocument(
+      String method, String agent) throws Exception {
+    var request =
+        request(HttpMethod.valueOf(method), ENDPOINT)
+            .param("activityId", ACTIVITY)
+            .param("agent", agent)
+            .param("stateId", "progress");
+    // Given Stored State
     putJson("{\"original\":true}");
-    for (String agent :
-        new String[] {
-          "{",
-          "null",
-          "[]",
-          "{\"objectType\":\"Group\",\"mbox\":\"mailto:a@example.com\"}",
-          "{\"mbox\":\"mailto:a@example.com\",\"name\":null}",
-          "{}",
-          "{\"mbox\":\"invalid\"}",
-          "{\"mbox\":\"mailto:a@example.com\",\"openid\":\"https://example.com\"}"
-        }) {
-      for (var request :
-          new MockHttpServletRequestBuilder[] {
-            get(ENDPOINT), put(ENDPOINT), post(ENDPOINT), delete(ENDPOINT)
-          }) {
-        mvc.perform(
-                request
-                    .param("activityId", ACTIVITY)
-                    .param("agent", agent)
-                    .param("stateId", "progress")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("{}"))
-            .andExpect(status().isBadRequest());
-      }
-    }
-    mvc.perform(document(get(ENDPOINT))).andExpect(content().json("{\"original\":true}"));
+
+    // When Requesting State With Invalid Agent
+    mvc.perform(request.contentType(MediaType.APPLICATION_JSON).content("{}"))
+
+        // Then Rejects And Preserves Document
+        .andExpect(status().isBadRequest());
+    mvc.perform(document(get(ENDPOINT)))
+
+        // Then Rejects And Preserves Document
+        .andExpect(content().json("{\"original\":true}"));
   }
 
-  @Test
-  void allStateMethodsRejectInvalidRegistrationAndActivityIds() throws Exception {
+  @ParameterizedTest
+  @MethodSource("invalidRegistrationsAndActivities")
+  void
+      givenStoredStateWhenRequestingStateWithInvalidRegistrationOrActivityThenRejectsAndPreservesDocument(
+          String method, String parameter, String value) throws Exception {
+    var request =
+        request(HttpMethod.valueOf(method), ENDPOINT)
+            .param("activityId", parameter.equals("activityId") ? value : ACTIVITY)
+            .param("agent", AGENT)
+            .param("stateId", "progress");
+    if (!parameter.equals("activityId")) {
+      request.param(parameter, value);
+    }
+    // Given Stored State
     putJson("{\"original\":true}");
-    for (String method : new String[] {"GET", "PUT", "POST", "DELETE"}) {
-      for (String registration :
-          new String[] {
-            "not-a-uuid",
-            "00000000-0000-0000-0000-000000000001",
-            "4c30eeb1-15ac-4833-cb0d-88613ba65267"
-          }) {
-        mvc.perform(
-                document(request(HttpMethod.valueOf(method), ENDPOINT))
-                    .param("registration", registration)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("{}"))
-            .andExpect(status().isBadRequest());
-      }
-      mvc.perform(
-              request(HttpMethod.valueOf(method), ENDPOINT)
-                  .param("activityId", "relative")
-                  .param("agent", AGENT)
-                  .param("stateId", "progress")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content("{}"))
-          .andExpect(status().isBadRequest());
-    }
-    mvc.perform(document(get(ENDPOINT))).andExpect(content().json("{\"original\":true}"));
+
+    // When Requesting State With Invalid Registration Or Activity
+    mvc.perform(request.contentType(MediaType.APPLICATION_JSON).content("{}"))
+
+        // Then Rejects And Preserves Document
+        .andExpect(status().isBadRequest());
+    mvc.perform(document(get(ENDPOINT)))
+
+        // Then Rejects And Preserves Document
+        .andExpect(content().json("{\"original\":true}"));
   }
 
   @Test
-  void statementStorageStillWorksAlongsideStateStorage() throws Exception {
+  void givenStoredStateWhenPuttingStatementThenStatementRemainsRetrievable() throws Exception {
     String id = UUID.randomUUID().toString();
+
+    // Given Stored State
+    putJson("{}");
+
+    // When Putting Statement
     mvc.perform(
             put("/xapi/statements")
                 .param("statementId", id)
@@ -548,11 +806,102 @@ class StateControllerTest {
                       "object": {"id": "https://example.com/activity"}
                     }
                     """))
+
+        // Then Statement Remains Retrievable
         .andExpect(status().isNoContent());
     mvc.perform(get("/xapi/statements").param("statementId", id))
+        // Then Statement Remains Retrievable
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id", is(id)))
         .andExpect(jsonPath("$.actor.mbox", is("mailto:learner@example.com")));
+  }
+
+  // Fixtures and requests
+
+  private void putRegisteredAndUnregisteredStates() throws Exception {
+    putJson("{}");
+    mvc.perform(
+            context(put(ENDPOINT))
+                .param("stateId", "registered")
+                .param("registration", REGISTRATION)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+        .andExpect(status().isNoContent());
+  }
+
+  private void putEmptyRegistrationState() throws Exception {
+    mvc.perform(
+            document(put(ENDPOINT))
+                .param("registration", "")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"original\":true}"))
+        .andExpect(status().isNoContent());
+  }
+
+  private static Stream<Arguments> stateContents() {
+    return Stream.of(
+        Arguments.of(
+            new byte[] {0, 1, -1, 42},
+            "application/octet-stream;charset=UTF-8",
+            "application/octet-stream;charset=UTF-8"),
+        Arguments.of(new byte[0], null, MediaType.APPLICATION_OCTET_STREAM_VALUE));
+  }
+
+  private static Stream<MockHttpServletRequestBuilder> invalidStateRequests() {
+    return Stream.of(
+        get(ENDPOINT).param("agent", AGENT),
+        get(ENDPOINT).param("activityId", ACTIVITY),
+        put(ENDPOINT).param("activityId", ACTIVITY).param("agent", AGENT).content("{}"),
+        get(ENDPOINT).param("activityId", "relative").param("agent", AGENT),
+        get(ENDPOINT).param("activityId", ACTIVITY).param("agent", "{"),
+        get(ENDPOINT).param("activityId", ACTIVITY).param("agent", "null"),
+        get(ENDPOINT).param("activityId", ACTIVITY).param("agent", "{}"),
+        get(ENDPOINT).param("activityId", ACTIVITY).param("agent", "{\"name\":\"No identifier\"}"),
+        get(ENDPOINT).param("activityId", ACTIVITY).param("agent", "{\"mbox\":\"invalid\"}"),
+        get(ENDPOINT)
+            .param("activityId", ACTIVITY)
+            .param(
+                "agent", "{\"mbox\":\"mailto:a@example.com\",\"openid\":\"https://example.com\"}"),
+        get(ENDPOINT)
+            .param("activityId", ACTIVITY)
+            .param("agent", AGENT)
+            .param("registration", "not-a-uuid"),
+        get(ENDPOINT)
+            .param("activityId", ACTIVITY)
+            .param("agent", AGENT)
+            .param("since", "not-a-timestamp"),
+        get(ENDPOINT)
+            .param("activityId", ACTIVITY)
+            .param("agent", AGENT)
+            .param("stateId", "progress")
+            .param("since", "2026-01-01T00:00:00Z"));
+  }
+
+  private static Stream<Arguments> invalidAgents() {
+    return Stream.of("GET", "PUT", "POST", "DELETE")
+        .flatMap(
+            method ->
+                Stream.of(
+                        "{",
+                        "null",
+                        "[]",
+                        "{\"objectType\":\"Group\",\"mbox\":\"mailto:a@example.com\"}",
+                        "{\"mbox\":\"mailto:a@example.com\",\"name\":null}",
+                        "{}",
+                        "{\"mbox\":\"invalid\"}",
+                        "{\"mbox\":\"mailto:a@example.com\",\"openid\":\"https://example.com\"}")
+                    .map(agent -> Arguments.of(method, agent)));
+  }
+
+  private static Stream<Arguments> invalidRegistrationsAndActivities() {
+    return Stream.of("GET", "PUT", "POST", "DELETE")
+        .flatMap(
+            method ->
+                Stream.of(
+                    Arguments.of(method, "registration", "not-a-uuid"),
+                    Arguments.of(method, "registration", "00000000-0000-0000-0000-000000000001"),
+                    Arguments.of(method, "registration", "4c30eeb1-15ac-4833-cb0d-88613ba65267"),
+                    Arguments.of(method, "activityId", "relative")));
   }
 
   private List<String> sqlFor(MockHttpServletRequestBuilder request, ResultMatcher... expectations)

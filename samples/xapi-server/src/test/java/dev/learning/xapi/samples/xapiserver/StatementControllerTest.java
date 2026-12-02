@@ -57,6 +57,14 @@ class StatementControllerTest {
       }
       """;
 
+  private static final String FULL_STATEMENT =
+      """
+      {"actor":{"objectType":"Agent","name":"A N Other","mbox":"mailto:another@example.com"},
+       "verb":{"id":"http://adlnet.gov/expapi/verbs/attempted","display":{"und":"attempted"}},
+       "object":{"objectType":"Activity","id":"https://example.com/activity/simplestatement",
+                 "definition":{"name":{"en":"Simple Statement"}}}}
+      """;
+
   @Autowired private MockMvc mvc;
 
   @MockitoBean private StatementService statementService;
@@ -75,67 +83,42 @@ class StatementControllerTest {
   }
 
   @Test
-  void whenPuttingStatementThenStatusIsNoContent() throws Exception {
+  void whenPuttingStatementThenStatusIsNoContentWithXapiHeaders() throws Exception {
 
     // When Putting Statement
     mvc.perform(
             put("/xapi/statements")
-                .content(
-                    "{\"actor\":{\"objectType\":\"Agent\",\"name\":\"A N"
-                        + " Other\",\"mbox\":\"mailto:another@example.com\"},\"verb\":{\"id\":\"http://adlnet.gov/expapi/verbs/attempted\",\"display\":{\"und\":\"attempted\"}},\"object\":{\"objectType\":\"Activity\",\"id\":\"https://example.com/activity/simplestatement\",\"definition\":{\"name\":{\"en\":\"Simple"
-                        + " Statement\"}}}}")
+                .content(FULL_STATEMENT)
                 .contentType(MediaType.APPLICATION_JSON_VALUE)
                 .param("statementId", "04417d92-2d51-4789-92b0-62b0a1b0127b"))
 
-        // Then Status Is No Content
+        // Then Status Is No Content With Xapi Headers
+        .andExpect(status().isNoContent())
         .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
-        .andExpect(header().string("X-Experience-API-Consistent-Through", notNullValue()))
-        .andExpect(status().isNoContent());
+        .andExpect(header().string("X-Experience-API-Consistent-Through", notNullValue()));
+  }
+
+  @ParameterizedTest
+  @MethodSource("postedStatements")
+  void whenPostingStatementsThenStatusIsOkWithXapiHeaders(String body) throws Exception {
+
+    // When Posting Statements
+    mvc.perform(post("/xapi/statements").content(body).contentType(MediaType.APPLICATION_JSON))
+
+        // Then Status Is Ok With Xapi Headers
+        .andExpect(status().isOk())
+        .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
+        .andExpect(header().string("X-Experience-API-Consistent-Through", notNullValue()));
   }
 
   @Test
-  void whenPostingStatementThenStatusIsOk() throws Exception {
+  void whenGettingStatementsWithPositiveZeroOffsetThenPassesParsedSinceToService()
+      throws Exception {
 
-    // When Posting Statement
-    mvc.perform(
-            post("/xapi/statements")
-                .content(
-                    "{\"id\":\"676d2f88-7cf2-4aac-857f-c307a6a74c5b\",\"actor\":{\"objectType\":\"Agent\",\"name\":\"A"
-                        + " N Other\",\"mbox\":\"mailto:another@example.com\"},\"verb\":{\"id\":\"http://adlnet.gov/expapi/verbs/attempted\",\"display\":{\"und\":\"attempted\"}},\"object\":{\"objectType\":\"Activity\",\"id\":\"https://example.com/activity/simplestatement\",\"definition\":{\"name\":{\"en\":\"Simple"
-                        + " Statement\"}}}}")
-                .contentType(MediaType.APPLICATION_JSON_VALUE))
-
-        // Then Status Is Ok
-        .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
-        .andExpect(header().string("X-Experience-API-Consistent-Through", notNullValue()))
-        .andExpect(status().isOk());
-  }
-
-  @Test
-  void whenPostingMultipleStatementsThenStatusIsOk() throws Exception {
-
-    // When Posting Multiple Statements
-    mvc.perform(
-            post("/xapi/statements")
-                .content(
-                    "[{\"actor\":{\"objectType\":\"Agent\",\"name\":\"A N"
-                        + " Other\",\"mbox\":\"mailto:another@example.com\"},\"verb\":{\"id\":\"http://adlnet.gov/expapi/verbs/attempted\",\"display\":{\"und\":\"attempted\"}},\"object\":{\"objectType\":\"Activity\",\"id\":\"https://example.com/activity/simplestatement\",\"definition\":{\"name\":{\"en\":\"Simple"
-                        + " Statement\"}}}}, {\"actor\":{\"objectType\":\"Agent\",\"name\":\"A N"
-                        + " Other\",\"mbox\":\"mailto:another@example.com\"},\"verb\":{\"id\":\"http://adlnet.gov/expapi/verbs/attempted\",\"display\":{\"und\":\"attempted\"}},\"object\":{\"objectType\":\"Activity\",\"id\":\"https://example.com/activity/simplestatement\",\"definition\":{\"name\":{\"en\":\"Simple"
-                        + " Statement\"}}}}]")
-                .contentType(MediaType.APPLICATION_JSON_VALUE))
-
-        // Then Status Is Ok
-        .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
-        .andExpect(header().string("X-Experience-API-Consistent-Through", notNullValue()))
-        .andExpect(status().isOk());
-  }
-
-  @Test
-  void acceptsSinceWithPositiveZeroOffset() throws Exception {
-
-    // When Getting Multiple Statements With Since Parameter
+    // When Getting Statements With Positive Zero Offset
     mvc.perform(get("/xapi/statements?since=2017-03-01T12:30:00.000+00"))
+
+        // Then Passes Parsed Since To Service
         .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
         .andExpect(header().string("X-Experience-API-Consistent-Through", notNullValue()))
         .andExpect(status().isOk());
@@ -145,13 +128,13 @@ class StatementControllerTest {
   }
 
   @Test
-  void whenGettingMultipleStatementsWithNegativeTimezoneOffsetThenStatusIsBadRequest()
+  void whenGettingStatementsWithNegativeZeroOffsetThenStatusIsBadRequestWithXapiHeaders()
       throws Exception {
 
-    // When Getting Multiple Statements With Negative Timezone Offset
+    // When Getting Statements With Negative Zero Offset
     mvc.perform(get("/xapi/statements?since=2017-03-01T12:30:00.000-00"))
 
-        // Then Status Is Bad Request
+        // Then Status Is Bad Request With Xapi Headers
         .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
         .andExpect(header().string("X-Experience-API-Consistent-Through", notNullValue()))
         .andExpect(status().isBadRequest());
@@ -164,79 +147,85 @@ class StatementControllerTest {
         "Registration", "Related_activities", "Related_agents", "Since", "Until", "Limit",
         "Format", "Attachments", "Ascending", "Cursor"
       })
-  void rejectsUnknownOrIncorrectlyCapitalisedParameters(String parameter) throws Exception {
+  void whenGettingStatementsWithUnknownOrMiscapitalisedParameterThenRejectsWithoutCallingService(
+      String parameter) throws Exception {
+
+    // When Getting Statements With Unknown Or Miscapitalised Parameter
     mvc.perform(get("/xapi/statements").param(parameter, "value"))
+
+        // Then Rejects Without Calling Service
         .andExpect(status().isBadRequest())
         .andExpect(header().string("X-Experience-API-Version", "1.0.3"))
         .andExpect(header().string("X-Experience-API-Consistent-Through", notNullValue()));
     verifyNoInteractions(statementService);
   }
 
-  static Stream<Arguments> incompatibleParameters() {
-    return Stream.of("statementId", "voidedStatementId")
-        .flatMap(
-            id ->
-                Stream.of(
-                        "agent",
-                        "verb",
-                        "activity",
-                        "registration",
-                        "related_activities",
-                        "related_agents",
-                        "since",
-                        "until",
-                        "limit",
-                        "ascending",
-                        "cursor")
-                    .map(filter -> Arguments.of(id, filter)));
-  }
-
   @ParameterizedTest
   @MethodSource("incompatibleParameters")
-  void rejectsFiltersAlongsideSingleStatementIds(String id, String filter) throws Exception {
+  void whenGettingSingleStatementWithFilterThenRejectsWithoutCallingService(
+      String id, String filter) throws Exception {
+
+    // When Getting Single Statement With Filter
     mvc.perform(
             get("/xapi/statements")
                 .param(id, "04417d92-2d51-4789-92b0-62b0a1b0127b")
                 .param(filter, "value"))
+
+        // Then Rejects Without Calling Service
         .andExpect(status().isBadRequest());
     verifyNoInteractions(statementService);
   }
 
   @Test
-  void rejectsBothSingleStatementIds() throws Exception {
+  void whenGettingStatementWithBothIdsThenRejectsWithoutCallingService() throws Exception {
+
+    // When Getting Statement With Both Ids
     mvc.perform(
             get("/xapi/statements")
                 .param("statementId", "04417d92-2d51-4789-92b0-62b0a1b0127b")
                 .param("voidedStatementId", "676d2f88-7cf2-4aac-857f-c307a6a74c5b"))
+
+        // Then Rejects Without Calling Service
         .andExpect(status().isBadRequest());
     verifyNoInteractions(statementService);
   }
 
   @ParameterizedTest
   @CsvSource({"format,exact", "attachments,false"})
-  void permitsRepresentationParametersWithStatementId(String parameter, String value)
-      throws Exception {
+  void
+      whenGettingMissingStatementWithRepresentationParameterThenCallsSingleLookupAndReturnsNotFound(
+          String parameter, String value) throws Exception {
     final var id = UUID.fromString("04417d92-2d51-4789-92b0-62b0a1b0127b");
     when(statementService.getStatement(id)).thenReturn(Optional.empty());
+
+    // When Getting Missing Statement With Representation Parameter
     mvc.perform(get("/xapi/statements").param("statementId", id.toString()).param(parameter, value))
+
+        // Then Calls Single Lookup And Returns Not Found
         .andExpect(status().isNotFound());
     verify(statementService).getStatement(id);
   }
 
   @Test
-  void validVoidedStatementRequestDoesNotFallThroughToStatementList() throws Exception {
+  void whenGettingMissingVoidedStatementThenCallsVoidedLookupAndReturnsNotFound() throws Exception {
+
+    // When Getting Missing Voided Statement
     mvc.perform(
             get("/xapi/statements")
                 .param("voidedStatementId", "04417d92-2d51-4789-92b0-62b0a1b0127b")
                 .param("format", "exact")
                 .param("attachments", "false"))
+
+        // Then Calls Voided Lookup And Returns Not Found
         .andExpect(status().isNotFound());
     verify(statementService)
         .getVoidedStatement(UUID.fromString("04417d92-2d51-4789-92b0-62b0a1b0127b"));
   }
 
   @Test
-  void permitsRecognisedListParameters() throws Exception {
+  void whenGettingStatementsWithRecognisedParametersThenCallsListLookup() throws Exception {
+
+    // When Getting Statements With Recognised Parameters
     mvc.perform(
             get("/xapi/statements")
                 .param("agent", "{\"mbox\":\"mailto:another@example.com\"}")
@@ -250,6 +239,8 @@ class StatementControllerTest {
                 .param("format", "exact")
                 .param("attachments", "false")
                 .param("ascending", "true"))
+
+        // Then Calls List Lookup
         .andExpect(status().isOk());
     verify(statementService).getStatements(any(StatementQuery.class), any());
   }
@@ -269,38 +260,85 @@ class StatementControllerTest {
     "limit,0x1",
     "ascending,1"
   })
-  void rejectsInvalidListParameterValues(String name, String value) throws Exception {
-    mvc.perform(get("/xapi/statements").param(name, value)).andExpect(status().isBadRequest());
+  void whenGettingStatementsWithInvalidParameterValueThenRejectsWithoutCallingService(
+      String name, String value) throws Exception {
+
+    // When Getting Statements With Invalid Parameter Value
+    mvc.perform(get("/xapi/statements").param(name, value))
+
+        // Then Rejects Without Calling Service
+        .andExpect(status().isBadRequest());
+
     verifyNoInteractions(statementService);
   }
 
   @Test
-  void rejectsInvalidHeadRequest() throws Exception {
+  void whenHeadingStatementsWithUnknownParameterThenRejectsWithoutCallingService()
+      throws Exception {
+
+    // When Heading Statements With Unknown Parameter
     mvc.perform(head("/xapi/statements").param("unknown", "value"))
+
+        // Then Rejects Without Calling Service
         .andExpect(status().isBadRequest());
     verifyNoInteractions(statementService);
   }
 
   @Test
-  void rejectsUnexpectedPutParameterBeforeStoringStatement() throws Exception {
+  void whenPuttingStatementWithUnknownParameterThenRejectsWithoutCallingService() throws Exception {
+
+    // When Putting Statement With Unknown Parameter
     mvc.perform(
             put("/xapi/statements")
                 .param("statementId", "04417d92-2d51-4789-92b0-62b0a1b0127b")
                 .param("unknown", "value")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(VALID_STATEMENT))
+
+        // Then Rejects Without Calling Service
         .andExpect(status().isBadRequest());
     verifyNoInteractions(statementService);
   }
 
   @Test
-  void rejectsUnexpectedPostParameterBeforeStoringStatements() throws Exception {
+  void whenPostingStatementWithUnknownParameterThenRejectsWithoutCallingService() throws Exception {
+
+    // When Posting Statement With Unknown Parameter
     mvc.perform(
             post("/xapi/statements")
                 .param("unknown", "value")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(VALID_STATEMENT))
+
+        // Then Rejects Without Calling Service
         .andExpect(status().isBadRequest());
     verifyNoInteractions(statementService);
+  }
+
+  // Fixtures and requests
+
+  private static Stream<String> postedStatements() {
+    return Stream.of(
+        FULL_STATEMENT.replaceFirst("\\{", "{\"id\":\"676d2f88-7cf2-4aac-857f-c307a6a74c5b\","),
+        "[" + FULL_STATEMENT + "," + FULL_STATEMENT + "]");
+  }
+
+  static Stream<Arguments> incompatibleParameters() {
+    return Stream.of("statementId", "voidedStatementId")
+        .flatMap(
+            id ->
+                Stream.of(
+                        "agent",
+                        "verb",
+                        "activity",
+                        "registration",
+                        "related_activities",
+                        "related_agents",
+                        "since",
+                        "until",
+                        "limit",
+                        "ascending",
+                        "cursor")
+                    .map(filter -> Arguments.of(id, filter)));
   }
 }
