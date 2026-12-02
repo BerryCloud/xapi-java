@@ -26,6 +26,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Type;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * A statement document and the fields used for filtered retrieval.
@@ -71,6 +72,14 @@ public class StatementEntity {
 
   @ElementCollection
   @CollectionTable(
+      name = "statement_related_identity",
+      joinColumns = @JoinColumn(name = "statement_id"),
+      indexes = @Index(name = "statement_related_key", columnList = "identity,statement_id"))
+  @Column(name = "identity", nullable = false, columnDefinition = "VARCHAR")
+  private Set<String> relatedIdentities;
+
+  @ElementCollection
+  @CollectionTable(
       name = "statement_resource_metadata",
       joinColumns = @JoinColumn(name = "statement_id"),
       indexes = @Index(name = "statement_resource_identity", columnList = "identity,statement_id"))
@@ -81,8 +90,7 @@ public class StatementEntity {
   @Column(nullable = false, columnDefinition = "BLOB")
   private JsonNode statement;
 
-  StatementEntity(
-      Statement value, JsonNode statement, List<StatementResourceMetadata> resourceMetadata) {
+  StatementEntity(Statement value, ObjectMapper mapper) {
     this.id = value.getId();
     this.stored = value.getStored();
     this.verb = value.getVerb().getId().toString();
@@ -92,7 +100,13 @@ public class StatementEntity {
         value.getObject() instanceof StatementReference reference ? reference.getId() : null;
     this.voiding = referenceId != null && verb.equals("http://adlnet.gov/expapi/verbs/voided");
     this.agentIdentities = StatementAgentIdentity.forStatement(value);
-    this.statement = statement;
-    this.resourceMetadata = resourceMetadata;
+    this.statement = mapper.valueToTree(value);
+    this.resourceMetadata = StatementResourceMetadata.from(value, mapper);
+    indexRelatedAndVerbs(value, mapper);
+  }
+
+  void indexRelatedAndVerbs(Statement value, ObjectMapper mapper) {
+    this.relatedIdentities = StatementRelatedIdentities.from(value);
+    this.resourceMetadata.addAll(StatementResourceMetadata.verbs(value, mapper));
   }
 }

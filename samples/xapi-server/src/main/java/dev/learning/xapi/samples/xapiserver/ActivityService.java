@@ -36,7 +36,6 @@ class ActivityService {
         .build();
   }
 
-  // Kept separate from the HTTP representation for future format=canonical statement retrieval.
   ActivityDefinition getActivityDefinition(URI id) {
     ObjectNode definition = mapper.createObjectNode();
     for (var observation : repository.findResourceMetadata("activity:" + id)) {

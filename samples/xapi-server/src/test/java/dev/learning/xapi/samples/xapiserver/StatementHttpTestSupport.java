@@ -98,19 +98,43 @@ abstract class StatementHttpTestSupport {
     return send("POST", "", mapper.writeValueAsBytes(body), "application/json");
   }
 
+  HttpResponse<byte[]> putJson(Statement value) throws Exception {
+    return send(
+        "PUT",
+        "?statementId=" + value.getId(),
+        mapper.writeValueAsBytes(value),
+        "application/json");
+  }
+
   HttpResponse<byte[]> postMetadata(Statement value, boolean multipart) throws Exception {
     return multipart ? postMultipart(multipart(value)) : postJson(value);
   }
 
   HttpResponse<byte[]> get(String query) throws Exception {
+    return get(query, null);
+  }
+
+  HttpResponse<byte[]> get(String query, String acceptLanguage) throws Exception {
     final var path = query.startsWith("?") ? "/xapi/statements" + query : query;
-    return HTTP.send(
+    final var request =
         HttpRequest.newBuilder(URI.create(base() + path))
             .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
-            .header("X-Experience-API-Version", "1.0.3")
-            .GET()
-            .build(),
-        HttpResponse.BodyHandlers.ofByteArray());
+            .header("X-Experience-API-Version", "1.0.3");
+    if (acceptLanguage != null) {
+      request.header("Accept-Language", acceptLanguage);
+    }
+    return HTTP.send(request.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+  }
+
+  JsonNode getJson(String query) throws Exception {
+    return getJson(query, null);
+  }
+
+  JsonNode getJson(String query, String acceptLanguage) throws Exception {
+    final var response = get(query, acceptLanguage);
+    assertEquals(
+        200, response.statusCode(), () -> new String(response.body(), StandardCharsets.UTF_8));
+    return mapper.readTree(response.body());
   }
 
   Received getMultipart(UUID id) throws Exception {

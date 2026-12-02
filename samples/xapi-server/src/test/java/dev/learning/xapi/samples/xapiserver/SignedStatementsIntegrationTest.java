@@ -13,6 +13,8 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import dev.learning.xapi.client.XapiClient;
 import dev.learning.xapi.model.Agent;
@@ -76,6 +78,23 @@ class SignedStatementsIntegrationTest extends StatementHttpTestSupport {
 
     // Then The Original Signature Bytes Are Returned
     assertThat(result.parts(), hasSize(1));
+    assertArrayEquals(
+        signed.getAttachments().getFirst().getContent(), result.parts().getFirst().bytes());
+  }
+
+  @Test
+  void whenPuttingSignedStatementWithoutTimestampThenDefaultsTimestampAndPreservesSignature()
+      throws Exception {
+    final var signed = signatures.sign(statement(), "RS256", true);
+
+    // When Putting a Signed Statement and Retrieving It in IDs Format
+    assertEquals(204, upload("PUT", signed).statusCode());
+    final var result =
+        getMultipart("?statementId=" + signed.getId() + "&format=ids&attachments=true");
+
+    // Then the LRS Defaults the Timestamp and Returns the Original Signature
+    assertEquals(result.json().path("stored").asText(), result.json().path("timestamp").asText());
+    assertFalse(result.json().at("/actor").has("name"));
     assertArrayEquals(
         signed.getAttachments().getFirst().getContent(), result.parts().getFirst().bytes());
   }

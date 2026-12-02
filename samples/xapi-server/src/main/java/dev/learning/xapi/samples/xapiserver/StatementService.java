@@ -11,18 +11,27 @@ import java.math.BigInteger;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort.Direction;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -43,6 +52,8 @@ public class StatementService {
   private final ObjectMapper mapper;
   private final StatementConsistency consistency;
   private final StatementAttachments attachments;
+  private final StatementComparison comparison;
+  private final Map<UUID, WriteLock> writeLocks = new ConcurrentHashMap<>();
 
   /**
    * StatementService Constructor.
@@ -51,17 +62,20 @@ public class StatementService {
    * @param mapper the configured xAPI mapper
    * @param consistency the statement retrieval boundary tracker
    * @param attachments the attachment validator and storage
+   * @param comparison the logical statement comparator
    */
   public StatementService(
       StatementRepository repository,
       @Qualifier("xapiJsonMapper") ObjectMapper mapper,
       StatementConsistency consistency,
-      StatementAttachments attachments) {
+      StatementAttachments attachments,
+      StatementComparison comparison) {
 
     this.repository = repository;
     this.mapper = mapper;
     this.consistency = consistency;
     this.attachments = attachments;
+    this.comparison = comparison;
   }
 
   /**
@@ -105,8 +119,12 @@ public class StatementService {
     final var rows =
         repository.findMatchingPage(
             query.agent() == null ? null : StatementAgentIdentity.key(query.agent()),
+            query.relatedAgents(),
             Objects.toString(query.verb(), null),
             Objects.toString(query.activity(), null),
+            query.relatedActivities() && query.activity() != null
+                ? StatementRelatedIdentities.activityKey(query.activity())
+                : null,
             query.registration(),
             query.since(),
             query.until(),
@@ -135,16 +153,11 @@ public class StatementService {
 
     log.info("Processing statement {}", statementId);
 
-    attachments.validate(List.of(statement));
     if (statement.getId() != null && !statementId.equals(statement.getId())) {
       throw StatementAttachments.badRequest("Statement ID differs from statementId");
     }
-    consistency.write(
-        stored ->
-            repository.save(
-                toEntity(
-                    statement.withId(statementId).withStored(stored).withAuthority(authority))));
-    attachments.save(List.of(statement));
+    attachments.validate(List.of(statement));
+    store(List.of(statement.withId(statementId)), authority);
   }
 
   /**
@@ -158,29 +171,100 @@ public class StatementService {
   public Collection<UUID> processStatements(List<Statement> statements, Agent authority) {
 
     attachments.validate(statements);
-    return consistency.write(
-        stored -> {
-          final List<Statement> processedStatements = new ArrayList<>();
+    final var ids = new HashSet<UUID>();
+    final List<Statement> identified = new ArrayList<>();
+    for (final var statement : statements) {
+      final var id = statement.getId() == null ? UUID.randomUUID() : statement.getId();
+      if (!ids.add(id)) {
+        throw StatementAttachments.badRequest("Repeated statement ID: " + id);
+      }
+      identified.add(statement.withId(id));
+    }
 
-          for (final Statement statement : statements) {
-            final var id = statement.getId() == null ? UUID.randomUUID() : statement.getId();
-            log.info("Processing statement {}", id);
-            processedStatements.add(
-                statement.withId(id).withStored(stored).withAuthority(authority));
+    store(identified, authority);
+    return identified.stream().map(Statement::getId).toList();
+  }
+
+  private void store(List<Statement> statements, Agent authority) {
+    final var ids = statements.stream().map(Statement::getId).toList();
+    lockUntilCompletion(ids);
+    final Map<UUID, StatementEntity> existing = new HashMap<>();
+    repository.findAllById(ids).forEach(row -> existing.put(row.getId(), row));
+    final List<Statement> newStatements = new ArrayList<>();
+    for (final var statement : statements) {
+      final var stored = existing.get(statement.getId());
+      if (stored == null) {
+        newStatements.add(statement);
+      } else if (!comparison.equivalent(statement, convertToStatement(stored))) {
+        throw new ResponseStatusException(
+            HttpStatus.CONFLICT, "Statement already exists with ID " + statement.getId());
+      }
+    }
+
+    if (!newStatements.isEmpty()) {
+      consistency.write(
+          stored -> {
+            repository.saveAll(
+                newStatements.stream()
+                    .map(
+                        statement ->
+                            statement
+                                .withStored(stored)
+                                .withAuthority(authority)
+                                .withTimestamp(
+                                    statement.getTimestamp() == null
+                                        ? stored
+                                        : statement.getTimestamp()))
+                    .map(this::toEntity)
+                    .toList());
+            attachments.save(newStatements);
+            return null;
+          });
+    }
+  }
+
+  private void lockUntilCompletion(List<UUID> ids) {
+    // Serialize overlapping writes through commit, including IDs that do not exist yet.
+    // Disjoint batches can commit concurrently. Sort IDs to keep lock acquisition ordered.
+    final var locks = ids.stream().sorted().map(this::retainWriteLock).toList();
+    locks.forEach(entry -> entry.lock.lock());
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCompletion(int status) {
+            locks.reversed().forEach(StatementService.this::releaseWriteLock);
           }
-
-          repository.saveAll(processedStatements.stream().map(this::toEntity).toList());
-          attachments.save(statements);
-
-          return processedStatements.stream().map(s -> s.getId()).toList();
         });
   }
 
+  private WriteLock retainWriteLock(UUID id) {
+    return writeLocks.compute(
+        id,
+        (key, existing) -> {
+          final var entry = existing == null ? new WriteLock(key) : existing;
+          entry.users++;
+          return entry;
+        });
+  }
+
+  private void releaseWriteLock(WriteLock entry) {
+    entry.lock.unlock();
+    writeLocks.computeIfPresent(entry.id, (id, current) -> --current.users == 0 ? null : current);
+  }
+
+  private static final class WriteLock {
+
+    private final UUID id;
+    private final ReentrantLock lock = new ReentrantLock();
+    private int users;
+
+    private WriteLock(UUID id) {
+      this.id = id;
+    }
+  }
+
   private StatementEntity toEntity(Statement statement) {
-    return new StatementEntity(
-        statement,
-        mapper.valueToTree(statement),
-        StatementResourceMetadata.from(statement, mapper));
+    return new StatementEntity(statement, mapper);
   }
 
   private Statement convertToStatement(StatementEntity statementEntity) {

@@ -127,8 +127,12 @@ JSON statement lists support `agent`, `verb`, `activity`, `registration`,
 `since`, and `until`. Filters combine with AND. The agent filter matches an
 Agent or Identified Group by identifier in the statement's actor or object, and
 can match an Agent in a Group's members. The activity filter matches an Activity
-object. The time filters use the LRS-assigned `stored` timestamp, with `since`
-exclusive and `until` inclusive.
+object. Set `related_agents=true` to also match authority, instructor, team,
+and the relevant actor, object and context fields in a SubStatement. Set
+`related_activities=true` to match context activities and any Activity object or
+context activity in a SubStatement. The flags broaden their corresponding
+filters when those filters are supplied. The time filters use the LRS-assigned
+`stored` timestamp, with `since` exclusive and `until` inclusive.
 
 A statement with a `StatementRef` object can satisfy each non-time filter
 through its target, recursively, even when the target is voided. References in
@@ -161,8 +165,23 @@ Ordinary `statementId` lookups and lists exclude voided statements. Retrieve a
 voided target with `voidedStatementId`; it returns 404 if the target is missing
 or is not voided. Single-ID lookups return only the requested statement.
 
-Related-agent and related-activity matching and response formatting remain
-follow-up work.
+Single lookups and lists support `format=exact` (the default), `format=ids`, and
+`format=canonical`. The IDs format reduces Agents, Groups, Activities and Verbs
+to their identifiers, including member identifiers for anonymous Groups.
+Canonical format uses Activity definitions and Verb displays learned from
+committed statements. Each language map selects a single entry using
+`Accept-Language`, falling back to its first available entry when there is no
+match. Send the same header when following `more` to keep the same language
+preferences across pages. Both projections retain attachment metadata and any
+requested binary parts.
+
+After validation, a new statement with an omitted `timestamp` receives the
+same value as `stored`. The LRS preserves a supplied timestamp. An equivalent
+PUT or POST retry succeeds without changing the stored statement or its
+attachments and resource metadata. A conflicting ID returns `409 Conflict`,
+and a repeated ID within a POST batch returns `400 Bad Request`. A rejected
+batch leaves all statements and attachments unchanged. Successful POST
+responses list IDs in request order.
 
 ## Multipart attachments and signed statements
 
@@ -215,8 +234,13 @@ xAPI validation modules. Statement documents are stored as Jackson 3 `JsonNode`
 values through Hypersistence Utils `hypersistence-utils-hibernate-73:3.16.0`,
 matching Boot's Hibernate 7.4 line. No separate Jackson 2 mapper is required.
 The sample stores the fields used for list queries alongside the statement JSON.
-It indexes stored time and statement ID for paging, and records the matching
-actor, object, and group-member identities when writing a statement.
+It indexes stored time and statement ID for paging, and records identities for
+both basic and related filters. For a retained H2 database, allow Hibernate to
+update the schema on upgrade (for example, set `spring.jpa.hibernate.ddl-auto=update`).
+The sample builds missing related identities and Verb observations from
+existing statement documents during startup. Statement writes with overlapping
+IDs are serialized through commit within the sample's single application
+instance.
 
 ## Conformance progress
 
@@ -316,8 +340,8 @@ receives `200 OK` with its requested ID.
 
 Resource metadata is persisted in the same transaction as each statement,
 including Agents and Activities in groups, context and SubStatements. Original
-statement documents remain unchanged. Activity definition resolution is separate
-from the HTTP response so future canonical statement formatting can reuse it.
+statement documents remain unchanged. Canonical statement formatting uses the
+same Activity definition resolver.
 Missing or invalid resource parameters return `400 Bad Request`. HEAD returns the
 corresponding GET status and headers with an empty body.
 

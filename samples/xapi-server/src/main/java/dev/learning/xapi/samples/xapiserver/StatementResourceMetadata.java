@@ -10,6 +10,7 @@ import dev.learning.xapi.model.Context;
 import dev.learning.xapi.model.Group;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.SubStatement;
+import dev.learning.xapi.model.Verb;
 import io.hypersistence.utils.hibernate.type.json.JsonType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
@@ -48,6 +49,24 @@ class StatementResourceMetadata {
     collect(statement.getAuthority(), result, mapper);
     collect(statement.getContext(), result, mapper);
     return result;
+  }
+
+  static List<StatementResourceMetadata> verbs(Statement statement, ObjectMapper mapper) {
+    List<StatementResourceMetadata> result = new ArrayList<>();
+    collectVerb(statement.getVerb(), result, mapper);
+    if (statement.getObject() instanceof SubStatement sub) {
+      collectVerb(sub.getVerb(), result, mapper);
+    }
+    return result;
+  }
+
+  private static void collectVerb(
+      Verb verb, List<StatementResourceMetadata> result, ObjectMapper mapper) {
+    if (verb.getDisplay() != null && !verb.getDisplay().isEmpty()) {
+      result.add(
+          new StatementResourceMetadata(
+              "verb:" + verb.getId(), mapper.valueToTree(verb.getDisplay())));
+    }
   }
 
   private static void collect(

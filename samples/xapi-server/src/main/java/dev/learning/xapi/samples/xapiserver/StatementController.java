@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -56,6 +58,7 @@ public class StatementController {
   private final StatementService statementService;
   private final StatementAttachments statementAttachments;
   private final StatementAuthority statementAuthority;
+  private final StatementFormats formats;
 
   /**
    * Constructor for StatementController.
@@ -63,15 +66,18 @@ public class StatementController {
    * @param statementService the statement service
    * @param statementAttachments the attachment response builder
    * @param statementAuthority maps the authenticated client to an Agent
+   * @param formats the statement response projections
    */
   public StatementController(
       StatementService statementService,
       StatementAttachments statementAttachments,
-      StatementAuthority statementAuthority) {
+      StatementAuthority statementAuthority,
+      StatementFormats formats) {
 
     this.statementService = statementService;
     this.statementAttachments = statementAttachments;
     this.statementAuthority = statementAuthority;
+    this.formats = formats;
   }
 
   /**
@@ -79,15 +85,19 @@ public class StatementController {
    *
    * @param voidedStatementId the id of the voided statement
    * @param attachments whether to include binary attachments
+   * @param format the statement response format
+   * @param language the language preferences for canonical responses
    * @return the statement, or 404 if missing or not voided
    */
   @GetMapping(params = {"voidedStatementId", "!statementId"})
   public ResponseEntity<?> getVoidedStatement(
       @RequestParam UUID voidedStatementId,
-      @RequestParam(defaultValue = "false") boolean attachments) {
+      @RequestParam(defaultValue = "false") boolean attachments,
+      @RequestParam(defaultValue = "exact") String format,
+      @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String language) {
     return statementService
         .getVoidedStatement(voidedStatementId)
-        .map(statement -> response(statement, attachments))
+        .map(statement -> response(statement, attachments, format, language))
         .orElseGet(() -> ResponseEntity.notFound().build());
   }
 
@@ -96,6 +106,8 @@ public class StatementController {
    *
    * @param statementId the id of the statement to get.
    * @param attachments whether to include binary attachments
+   * @param format the statement response format
+   * @param language the language preferences for canonical responses
    * @return the ResponseEntity
    * @see <a href=
    *     "https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Communication.md#213-get-statements">GET
@@ -104,14 +116,16 @@ public class StatementController {
   @GetMapping(params = "statementId")
   public ResponseEntity<?> getStatement(
       @RequestParam(required = true) UUID statementId,
-      @RequestParam(defaultValue = "false") boolean attachments) {
+      @RequestParam(defaultValue = "false") boolean attachments,
+      @RequestParam(defaultValue = "exact") String format,
+      @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String language) {
 
     log.debug("GET statement");
 
     final var statement = statementService.getStatement(statementId);
 
     return statement
-        .map(value -> response(value, attachments))
+        .map(value -> response(value, attachments, format, language))
         .orElseGet(() -> ResponseEntity.notFound().build());
   }
 
@@ -119,8 +133,10 @@ public class StatementController {
    * Get a page of statements matching all supplied filters.
    *
    * @param agent the agent or identified group to match
+   * @param relatedAgents whether to match agents in additional fields
    * @param verb the verb IRI
-   * @param activity the object activity IRI
+   * @param activity the activity IRI
+   * @param relatedActivities whether to match activities in additional fields
    * @param registration the context registration UUID
    * @param since the exclusive lower bound on stored time
    * @param until the inclusive upper bound on stored time
@@ -128,6 +144,8 @@ public class StatementController {
    * @param ascending whether to return the oldest statements first
    * @param cursor the continuation position from a previous page
    * @param attachments whether to include binary attachments
+   * @param format the statement response format
+   * @param language the language preferences for canonical responses
    * @param request the request whose parameters are carried forward
    * @return the result page
    * @see <a href=
@@ -137,8 +155,10 @@ public class StatementController {
   @GetMapping(params = {"!statementId", "!voidedStatementId"})
   public ResponseEntity<?> getStatements(
       @Valid @ValidActor @RequestParam(required = false) Actor agent,
+      @RequestParam(name = "related_agents", defaultValue = "false") boolean relatedAgents,
       @HasScheme @RequestParam(required = false) URI verb,
       @HasScheme @RequestParam(required = false) URI activity,
+      @RequestParam(name = "related_activities", defaultValue = "false") boolean relatedActivities,
       @Variant @RequestParam(required = false) UUID registration,
       @RequestParam(required = false) Instant since,
       @RequestParam(required = false) Instant until,
@@ -146,6 +166,8 @@ public class StatementController {
       @RequestParam(defaultValue = "false") boolean ascending,
       @RequestParam(required = false) StatementQuery.Cursor cursor,
       @RequestParam(defaultValue = "false") boolean attachments,
+      @RequestParam(defaultValue = "exact") String format,
+      @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String language,
       HttpServletRequest request) {
 
     log.debug("GET statements");
@@ -153,8 +175,10 @@ public class StatementController {
     final var query =
         new StatementQuery(
             agent,
+            relatedAgents,
             verb,
             activity,
+            relatedActivities,
             registration,
             since,
             until,
@@ -162,15 +186,20 @@ public class StatementController {
             ascending,
             cursor);
     return response(
-        statementService.getStatements(query, next -> moreLink(request, next)), attachments);
+        statementService.getStatements(query, next -> moreLink(request, next)),
+        attachments,
+        format,
+        language);
   }
 
-  private ResponseEntity<?> response(Object value, boolean attachments) {
+  private ResponseEntity<?> response(
+      Object value, boolean attachments, String format, String language) {
+    final var formatted = formats.format(value, format, language);
     return attachments
         ? ResponseEntity.ok()
             .contentType(org.springframework.http.MediaType.MULTIPART_MIXED)
-            .body(statementAttachments.response(value))
-        : ResponseEntity.ok(value);
+            .body(statementAttachments.response(formatted))
+        : ResponseEntity.ok(formatted);
   }
 
   private URI moreLink(HttpServletRequest request, StatementQuery.Cursor cursor) {
