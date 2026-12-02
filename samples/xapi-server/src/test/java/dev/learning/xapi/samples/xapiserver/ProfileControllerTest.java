@@ -124,6 +124,7 @@ class ProfileControllerTest {
                   + URLEncoder.encode(type, StandardCharsets.UTF_8));
       var put =
           HttpRequest.newBuilder(uri)
+              .header("X-Experience-API-Version", "1.0.3")
               .header(HttpHeaders.IF_NONE_MATCH, "*")
               .header(HttpHeaders.CONTENT_TYPE, type)
               .PUT(HttpRequest.BodyPublishers.ofByteArray(contents))
@@ -134,7 +135,9 @@ class ProfileControllerTest {
       // Then Preserves Bytes And Media Type
       assertEquals(204, response.statusCode());
       var get =
-          client.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofByteArray());
+          client.send(
+              HttpRequest.newBuilder(uri).header("X-Experience-API-Version", "1.0.3").build(),
+              HttpResponse.BodyHandlers.ofByteArray());
       assertEquals(200, get.statusCode());
       assertEquals(type, get.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElseThrow());
       assertArrayEquals(contents, get.body());
@@ -565,6 +568,7 @@ class ProfileControllerTest {
         .andExpect(content().json(expected));
     mvc.perform(
             get("/xapi/activities/state")
+                .header("X-Experience-API-Version", "1.0.3")
                 .param("activityId", ACTIVITY)
                 .param("agent", AGENT)
                 .param("stateId", PROFILE_ID))
@@ -600,7 +604,10 @@ class ProfileControllerTest {
   @MethodSource("invalidScopes")
   void whenRequestingProfileWithInvalidScopeThenStatusIsBadRequest(
       Resource resource, HttpMethod method, String scope) throws Exception {
-    var request = scope == null ? request(method, resource.path) : resource.scoped(method, scope);
+    var request =
+        scope == null
+            ? request(method, resource.path).header("X-Experience-API-Version", "1.0.3")
+            : resource.scoped(method, scope);
     request.param("profileId", PROFILE_ID);
 
     // When Requesting Profile With Invalid Scope
@@ -730,6 +737,7 @@ class ProfileControllerTest {
     postJson(Resource.AGENT.document(HttpMethod.POST), "{\"agent\":true}");
     postJson(
         request(HttpMethod.POST, "/xapi/activities/state")
+            .header("X-Experience-API-Version", "1.0.3")
             .param("activityId", ACTIVITY)
             .param("agent", AGENT)
             .param("stateId", PROFILE_ID),
@@ -808,7 +816,9 @@ class ProfileControllerTest {
     }
 
     MockHttpServletRequestBuilder scoped(HttpMethod method, String value) {
-      return request(method, path).param(parameter, value);
+      return request(method, path)
+          .header("X-Experience-API-Version", "1.0.3")
+          .param(parameter, value);
     }
 
     MockHttpServletRequestBuilder scoped(HttpMethod method) {

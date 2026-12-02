@@ -34,9 +34,9 @@ public class XapiResponseHeadersFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    final var path = request.getRequestURI().substring(request.getContextPath().length());
-    if (path.equals("/xapi") || path.startsWith("/xapi/")) {
-      response.setHeader("X-Experience-API-Version", "1.0.3");
+    final var path = XapiProtocol.requestPath(request);
+    if (XapiProtocol.isXapiPath(path)) {
+      response.setHeader(XapiProtocol.VERSION_HEADER, XapiProtocol.VERSION);
       if (path.equals("/xapi/statements") || path.equals("/xapi/statements/")) {
         response.setHeader(
             "X-Experience-API-Consistent-Through", consistency.consistentThrough().toString());

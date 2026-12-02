@@ -54,7 +54,10 @@ class AlternateRequestSyntaxIntegrationTest {
         // Then Both Request Syntaxes Retrieve Statement
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id").value(id.toString()));
-    mvc.perform(get("/xapi/statements").param("statementId", id.toString()))
+    mvc.perform(
+            get("/xapi/statements")
+                .header("X-Experience-API-Version", "1.0.3")
+                .param("statementId", id.toString()))
 
         // Then Both Request Syntaxes Retrieve Statement
         .andExpect(status().isOk());
@@ -196,7 +199,7 @@ class AlternateRequestSyntaxIntegrationTest {
   private static MockHttpServletRequestBuilder alternate(String path, String method, String body) {
     return post(path + "?method=" + method)
         .contentType("application/x-www-form-urlencoded")
-        .content(body.getBytes(StandardCharsets.UTF_8));
+        .content((body + "&X-Experience-API-Version=1.0.3").getBytes(StandardCharsets.UTF_8));
   }
 
   private static String encode(String value) {

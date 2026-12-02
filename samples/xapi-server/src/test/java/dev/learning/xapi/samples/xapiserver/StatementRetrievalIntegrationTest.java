@@ -509,6 +509,7 @@ class StatementRetrievalIntegrationTest {
                 Verb.builder().id(URI.create("http://adlnet.gov/expapi/verbs/voided")).build());
     final var request =
         HttpRequest.newBuilder(endpoint())
+            .header("X-Experience-API-Version", "1.0.3")
             .header("Content-Type", "application/json")
             .POST(
                 HttpRequest.BodyPublishers.ofString(

@@ -21,6 +21,7 @@ You can test the server with the following command:
 ```bash
 curl --location 'http://localhost:8080/xapi/statements' \
 --header 'Content-Type: application/json' \
+--header 'X-Experience-API-Version: 1.0.3' \
 --data-raw '{
     "id": "da415905-dcd8-4421-b4ba-bc885dfbf28c",
     "actor": {
@@ -185,10 +186,12 @@ For example, store a document and retrieve it:
 
 ```bash
 curl --request PUT 'http://localhost:8080/xapi/activities/state?activityId=https%3A%2F%2Fexample.com%2Factivity&agent=%7B%22mbox%22%3A%22mailto%3Alearner%40example.com%22%7D&stateId=progress' \
+  --header 'X-Experience-API-Version: 1.0.3' \
   --header 'Content-Type: application/json' \
   --data-raw '{"page":1}'
 
 curl --get 'http://localhost:8080/xapi/activities/state' \
+  --header 'X-Experience-API-Version: 1.0.3' \
   --data-urlencode 'activityId=https://example.com/activity' \
   --data-urlencode 'agent={"mbox":"mailto:learner@example.com"}' \
   --data-urlencode 'stateId=progress'
@@ -243,13 +246,22 @@ from the HTTP response so future canonical statement formatting can reuse it.
 Missing or invalid resource parameters return `400 Bad Request`. HEAD returns the
 corresponding GET status and headers with an empty body.
 
-## Response headers
+## About and versioning
+
+`GET /xapi/about` returns `{"version":["1.0.3"]}`. HEAD returns the same status
+and headers with an empty body. Both work regardless of the request version
+header.
+
+Other xAPI requests require `X-Experience-API-Version`. Use `1.0.3`, the
+`1.0` alias for `1.0.0`, or a numeric `1.0.x` release version, including
+later patch releases. A missing, malformed, or unsupported version returns
+`400 Bad Request`.
 
 A servlet filter adds `X-Experience-API-Version: 1.0.3` to responses under `/xapi`, including errors. Statement Resource responses also include `X-Experience-API-Consistent-Through`, an ISO 8601 timestamp before which all stored statements are available for retrieval.
 
 The consistency timestamp is a conservative snapshot taken before request handling. It can lag behind statements accepted or retrieved during that request. Statement writes are tracked from timestamp assignment until repository commit (or completion of an enclosing Spring transaction). Concurrent writes completing out of order cannot advance the boundary past an earlier pending write. When no writes are pending, the boundary advances with the clock; clock regression cannot backdate subsequently assigned stored timestamps.
 
-This tracker assumes a single application instance and synchronous repository writes. Multiple writers in separate instances or asynchronous persistence would require coordinated tracking of durable writes. Returning the version header does not imply full conformance; request version validation is not yet implemented.
+This tracker assumes a single application instance and synchronous repository writes. Multiple writers in separate instances or asynchronous persistence would require coordinated tracking of durable writes.
 
 ## Alternate request syntax
 
@@ -268,6 +280,6 @@ The form fields `Authorization`, `X-Experience-API-Version`, `Content-Type`,
 `Content-Length`, `If-Match` and `If-None-Match` become request headers. The inner
 content type defaults to JSON; the decoded content length is calculated in UTF-8
 bytes and a supplied inner length must match. Other form fields become resource
-parameters. The existing controllers handle the translated method, content and
-validation. Binary attachments are not supported by this syntax. Authentication
-and request version validation retain the limitations described above.
+parameters. The translated version header is validated before the controllers
+handle the method and content. Binary attachments are not supported by this
+syntax.
