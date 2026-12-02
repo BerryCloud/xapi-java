@@ -32,9 +32,13 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -44,11 +48,14 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+// Each scenario starts with a fresh deterministic clock and consistency tracker.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class StatementRetrievalIntegrationTest {
 
   private static final String MBOX = "mailto:learner+page@example.com";
@@ -65,8 +72,12 @@ class StatementRetrievalIntegrationTest {
   @Qualifier("xapiJsonMapper")
   private ObjectMapper mapper;
 
+  // Filters and pagination
+
   @Test
-  void combinesAllFiltersBeforeLimitingThePage() throws Exception {
+  void givenStatementsWithDifferentFieldsWhenCombiningFiltersThenLimitsOnlyMatchingStatements()
+      throws Exception {
+    // Given Statements With Different Fields
     final var match = statement(1);
     store(match);
     clock.advance();
@@ -77,14 +88,19 @@ class StatementRetrievalIntegrationTest {
             .withObject(Activity.builder().id(URI.create("https://example.com/other")).build()),
         statement(5).withContext(Context.builder().registration(UUID.randomUUID()).build()));
 
+    // When Combining Filters
     final var result = get(combinedQuery(query().queryParam("limit", "1")));
 
+    // Then Limits Only Matching Statements
     assertThat(ids(result), contains(match.getId().toString()));
     assertEquals("", more(result).toString());
   }
 
   @Test
-  void sinceIsExclusiveAndUntilIsInclusiveAtStoredNanosecondPrecision() throws Exception {
+  void
+      givenStatementsAtNanosecondBoundariesWhenGettingTimeRangeThenSinceIsExclusiveAndUntilIsInclusive()
+          throws Exception {
+    // Given Statements At Nanosecond Boundaries
     final var lower = clock.advance();
     store(statement(1));
     final var upper = clock.advance();
@@ -93,9 +109,11 @@ class StatementRetrievalIntegrationTest {
     clock.advance();
     store(statement(4));
 
+    // When Getting Time Range
     final var result =
         get(query().queryParam("since", lower).queryParam("until", upper).build().encode().toUri());
 
+    // Then Since Is Exclusive And Until Is Inclusive
     assertThat(ids(result), contains(statementId(3), statementId(2)));
     assertEquals(upper.toString(), result.path("statements").get(0).path("stored").asText());
     assertEquals("", more(result).toString());
@@ -103,7 +121,9 @@ class StatementRetrievalIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void followsMoreAcrossBothSortDirectionsAndTiedTimestamps(boolean ascending) throws Exception {
+  void givenStatementsWithTiedTimestampsWhenFollowingMoreThenPreservesFilterAndSortOrder(
+      boolean ascending) throws Exception {
+    // Given Statements With Tied Timestamps
     final var since = clock.advance();
     store(statement(6));
     clock.advance();
@@ -139,7 +159,10 @@ class StatementRetrievalIntegrationTest {
             statementId(7));
     final var ordered = ascending ? expected : expected.reversed();
 
+    // When Following More
     var page = get(combinedQuery(query));
+
+    // Then Preserves Filter And Sort Order
     assertEquals(ordered.subList(0, 2), ids(page));
     page = next(page);
     assertEquals(ordered.subList(2, 4), ids(page));
@@ -149,31 +172,47 @@ class StatementRetrievalIntegrationTest {
   }
 
   @Test
-  void returnsAnEmptyArrayAndEmptyMoreWhenNothingMatches() throws Exception {
+  void whenGettingStatementsWithoutMatchesThenReturnsEmptyStatementsAndMore() throws Exception {
+
+    // When Getting Statements Without Matches
     final var result = get(query().build().toUri());
 
+    // Then Returns Empty Statements And More
     assertTrue(result.path("statements").isArray());
     assertTrue(result.path("statements").isEmpty());
     assertEquals("", more(result).toString());
   }
 
-  @Test
-  void zeroUsesTheSameMaximumAsAnOmittedOrLargerLimit() throws Exception {
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"0", "2147483648"})
+  void
+      givenMoreStatementsThanPageMaximumWhenGettingDefaultOrUnboundedLimitThenUsesMaximumAndProvidesRemainingPage(
+          String limit) throws Exception {
+    // Given More Statements Than Page Maximum
     store(IntStream.rangeClosed(21, 32).mapToObj(this::statement).toArray(Statement[]::new));
-    final var defaultPage = get(query().build().toUri());
-    final var zeroPage = get(query().queryParam("limit", "0").build().toUri());
-    final var largePage = get(query().queryParam("limit", "2147483648").build().toUri());
+    var query = query();
+    if (limit != null) {
+      query.queryParam("limit", limit);
+    }
 
-    assertThat(ids(zeroPage), hasSize(10));
-    assertEquals(ids(defaultPage), ids(zeroPage));
-    assertEquals(ids(largePage), ids(zeroPage));
-    final var lastPage = next(zeroPage);
+    // When Getting Default Or Unbounded Limit
+    var firstPage = get(query.build().toUri());
+
+    // Then Uses Maximum And Provides Remaining Page
+    assertThat(ids(firstPage), hasSize(10));
+    assertEquals(
+        IntStream.iterate(32, n -> n - 1).limit(10).mapToObj(this::statementId).toList(),
+        ids(firstPage));
+    var lastPage = next(firstPage);
     assertThat(ids(lastPage), contains(statementId(22), statementId(21)));
     assertEquals("", more(lastPage).toString());
   }
 
-  @Test
-  void agentMatchingIncludesTheObjectAndGroupMembers() throws Exception {
+  @ParameterizedTest
+  @MethodSource("agentQueries")
+  void givenAgentObjectsAndGroupMembersWhenFilteringByAgentThenMatchesObjectsAndMembers(
+      String agent, List<Integer> expected) throws Exception {
     final var objectAgent = Agent.builder().objectType(AgentObjectType.AGENT).mbox(MBOX).build();
     final var account =
         Account.builder()
@@ -186,36 +225,30 @@ class StatementRetrievalIntegrationTest {
             .addMember(member -> member.mbox(MBOX))
             .addMember(member -> member.account(account))
             .build();
+    // Given Agent Objects And Group Members
     store(
         statement(41)
             .withActor(Agent.builder().mbox("mailto:other@example.com").build())
             .withObject(objectAgent),
         statement(42).withActor(group));
 
-    final var member =
-        get(query().queryParam("agent", "{agent}").encode().build("{\"mbox\":\"" + MBOX + "\"}"));
-    final var identifiedGroup =
-        get(
-            query()
-                .queryParam("agent", "{agent}")
-                .encode()
-                .build("{\"objectType\":\"Group\",\"mbox\":\"mailto:team@example.com\"}"));
-    final var accountMember =
-        get(
-            query()
-                .queryParam("agent", "{agent}")
-                .encode()
-                .build(mapper.writeValueAsString(Agent.builder().account(account).build())));
+    var uri = query().queryParam("agent", "{agent}").encode().build(agent);
 
-    assertThat(ids(member), contains(statementId(42), statementId(41)));
-    assertThat(ids(identifiedGroup), contains(statementId(42)));
-    assertThat(ids(accountMember), contains(statementId(42)));
+    // When Filtering By Agent
+    final var result = get(uri);
+
+    // Then Matches Objects And Members
+    assertEquals(expected.stream().map(this::statementId).toList(), ids(result));
   }
+
+  // Statement voiding
 
   @ParameterizedTest
   @ValueSource(strings = {"PUT", "POST"})
-  void voidingPreservesTheTargetAndChangesLookupAndListVisibility(String method) throws Exception {
+  void givenStoredStatementWhenVoidingThenPreservesTargetAndChangesLookupAndListVisibility(
+      String method) throws Exception {
     final var target = statement(1);
+    // Given Stored Statement
     write(method, target);
     final var original = mapper.readTree(lookup("statementId", target.getId(), 200).body());
     lookup("voidedStatementId", target.getId(), 404);
@@ -223,10 +256,14 @@ class StatementRetrievalIntegrationTest {
         reference(2, target.getId(), URI.create("http://adlnet.gov/expapi/verbs/voided"));
 
     // POST also exercises the server-generated statement ID path.
+
+    // When Voiding
     final var voidingId = write(method, method.equals("POST") ? voiding.withId(null) : voiding);
 
+    // Then Preserves Target And Changes Lookup And List Visibility
     lookup("statementId", target.getId(), 404);
     final var preserved = mapper.readTree(lookup("voidedStatementId", target.getId(), 200).body());
+
     assertEquals(original, preserved);
     lookup("statementId", voidingId, 200);
     lookup("voidedStatementId", voidingId, 404);
@@ -237,15 +274,20 @@ class StatementRetrievalIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"PUT", "POST"})
-  void aTargetArrivingAfterItsVoidingStatementIsAlreadyVoided(String method) throws Exception {
+  void givenStoredVoidingStatementWhenTargetArrivesThenTargetIsAlreadyVoided(String method)
+      throws Exception {
     final var target = statement(1);
     final var voiding = voiding(2, target.getId());
+    // Given Stored Voiding Statement
     write(method, voiding);
     lookup("voidedStatementId", target.getId(), 404);
 
+    // When Target Arrives
     write(method, target);
 
+    // Then Target Is Already Voided
     lookup("statementId", target.getId(), 404);
+
     assertEquals(
         target.getId().toString(),
         mapper
@@ -257,91 +299,110 @@ class StatementRetrievalIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void aPostBatchVoidsItsTargetInEitherOrder(boolean targetFirst) throws Exception {
+  void whenPostingTargetAndVoidingStatementInEitherOrderThenTargetIsVoided(boolean targetFirst)
+      throws Exception {
     final var target = statement(1);
     final var voiding = voiding(2, target.getId());
 
+    // When Posting Target And Voiding Statement In Either Order
     store(targetFirst ? new Statement[] {target, voiding} : new Statement[] {voiding, target});
 
+    // Then Target Is Voided
     lookup("statementId", target.getId(), 404);
     lookup("voidedStatementId", target.getId(), 200);
     lookup("statementId", voiding.getId(), 200);
+
     assertThat(ids(get(query().build().toUri())), contains(voiding.getId().toString()));
   }
 
   @ParameterizedTest
   @CsvSource({"PUT,false", "PUT,true", "POST,false", "POST,true"})
-  void aVoidingStatementCannotBeVoidedInEitherArrivalOrder(String method, boolean originalFirst)
-      throws Exception {
+  void givenStoredTargetWhenWritingVoidingChainInEitherOrderThenVoidingStatementRemainsVisible(
+      String method, boolean originalFirst) throws Exception {
     final var target = statement(1);
     final var original = voiding(2, target.getId());
     final var attempt = voiding(3, original.getId());
+    // Given Stored Target
     write(method, target);
+
+    // When Writing Voiding Chain In Either Order
     write(method, originalFirst ? original : attempt);
     write(method, originalFirst ? attempt : original);
 
+    // Then Voiding Statement Remains Visible
     lookup("statementId", target.getId(), 404);
     lookup("voidedStatementId", target.getId(), 200);
     lookup("statementId", original.getId(), 200);
     lookup("voidedStatementId", original.getId(), 404);
     lookup("statementId", attempt.getId(), 200);
+
     assertThat(ids(get(query().build().toUri())), contains(statementId(3), statementId(2)));
   }
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void aBatchCannotVoidAVoidingStatement(boolean originalFirst) throws Exception {
+  void whenPostingVoidingChainInEitherOrderThenVoidingStatementRemainsVisible(boolean originalFirst)
+      throws Exception {
     final var target = statement(1);
     final var original = voiding(2, target.getId());
     final var attempt = voiding(3, original.getId());
 
+    // When Posting Voiding Chain In Either Order
     store(
         originalFirst
             ? new Statement[] {target, original, attempt}
             : new Statement[] {attempt, original, target});
 
+    // Then Voiding Statement Remains Visible
     lookup("statementId", target.getId(), 404);
     lookup("voidedStatementId", target.getId(), 200);
     lookup("statementId", original.getId(), 200);
     lookup("voidedStatementId", original.getId(), 404);
+
     assertThat(ids(get(query().build().toUri())), contains(statementId(3), statementId(2)));
   }
 
-  @Test
-  void referencesMatchRecursivelyThroughAVoidedTargetAndUseTheirOwnStoredTimes() throws Exception {
+  // Statement references
+
+  @ParameterizedTest
+  @MethodSource("referenceTimeRanges")
+  void givenReferencesToVoidedTargetWhenFilteringRecursivelyThenUsesReferenceStoredTimes(
+      Integer since, Integer until, List<Integer> expected) throws Exception {
+    // Given References To Voided Target
     final var targetTime = clock.advance();
     store(statement(1));
-    final var lower = clock.advance();
+    clock.advance();
     final var otherVerb = URI.create("https://example.com/verbs/confirmed");
     // These references have none of the target's non-time fields themselves.
     store(reference(2, UUID.fromString(statementId(1)), otherVerb));
-    final var upper = clock.advance();
+    clock.advance();
     store(reference(3, UUID.fromString(statementId(2)), otherVerb));
     clock.advance();
     store(voiding(4, UUID.fromString(statementId(1))));
 
-    final var bounded =
-        get(combinedQuery(query().queryParam("since", lower).queryParam("until", upper)));
-    assertThat(ids(bounded), contains(statementId(3)));
-    assertEquals(upper.toString(), bounded.path("statements").get(0).path("stored").asText());
-    assertThat(
-        ids(get(combinedQuery(query().queryParam("since", targetTime).queryParam("until", lower)))),
-        contains(statementId(2)));
-    assertThat(
-        ids(get(combinedQuery(query()))), contains(statementId(4), statementId(3), statementId(2)));
-    // Single ID lookup never expands a reference into the target statement.
-    assertEquals(
-        statementId(2),
-        mapper
-            .readTree(lookup("statementId", UUID.fromString(statementId(3)), 200).body())
-            .path("object")
-            .path("id")
-            .asText());
+    var query = query();
+    if (since != null) {
+      query.queryParam("since", targetTime.plusNanos(since));
+      query.queryParam("until", targetTime.plusNanos(until));
+    }
+
+    // When Filtering Recursively
+    final var result = get(combinedQuery(query));
+
+    // Then Uses Reference Stored Times
+    assertEquals(expected.stream().map(this::statementId).toList(), ids(result));
+    if (since != null) {
+      assertEquals(
+          targetTime.plusNanos(until).toString(),
+          result.path("statements").get(0).path("stored").asText());
+    }
   }
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void referencesAndVisibilityAreFilteredBeforeTraversingPages(boolean ascending) throws Exception {
+  void givenReferencesAndVoidedTargetsWhenFollowingFilteredPagesThenReturnsVisibleMatchesInOrder(
+      boolean ascending) throws Exception {
+    // Given References And Voided Targets
     store(statement(1));
     clock.advance();
     final var target = UUID.fromString(statementId(1));
@@ -368,10 +429,13 @@ class StatementRetrievalIntegrationTest {
     expected.addAll(List.of(statementId(30), statementId(31), statementId(32)));
     final var ordered = ascending ? expected : expected.reversed();
 
+    // When Following Filtered Pages
     var page =
         get(combinedQuery(query().queryParam("limit", "2").queryParam("ascending", ascending)));
     final var actual = new ArrayList<String>();
     while (true) {
+
+      // Then Returns Visible Matches In Order
       assertEquals(
           ordered.subList(actual.size(), Math.min(actual.size() + 2, ordered.size())), ids(page));
       actual.addAll(ids(page));
@@ -384,17 +448,22 @@ class StatementRetrievalIntegrationTest {
   }
 
   @Test
-  void missingTargetsAndReferenceCyclesTerminateAndStillMatchTheirOwnFields() throws Exception {
+  void givenMissingAndCyclicReferencesWhenFilteringStatementsThenTerminatesAndMatchesOwnFields()
+      throws Exception {
     final var verb = URI.create("https://example.com/verbs/" + registration);
     final var first = reference(1, UUID.fromString(statementId(2)), verb);
     final var second =
         reference(2, first.getId(), URI.create("https://example.com/verbs/confirmed"));
     final var self = reference(3, UUID.fromString(statementId(3)), verb);
     final var missing = reference(4, UUID.randomUUID(), verb);
+    // Given Missing And Cyclic References
     store(first, second, self, missing, voiding(5, UUID.fromString(statementId(5))));
 
+    // When Filtering Statements
     final var result =
         get(UriComponentsBuilder.fromUri(endpoint()).queryParam("verb", verb).build().toUri());
+
+    // Then Terminates And Matches Own Fields
     assertThat(
         ids(result), contains(statementId(4), statementId(3), statementId(2), statementId(1)));
     lookup("statementId", UUID.fromString(statementId(5)), 200);
@@ -402,7 +471,8 @@ class StatementRetrievalIntegrationTest {
   }
 
   @Test
-  void contextReferencesDoNotInheritFilters() throws Exception {
+  void givenContextReferenceWhenFilteringStatementsThenDoesNotInheritTargetFields()
+      throws Exception {
     final var target = statement(1);
     final var contextReference =
         statement(2)
@@ -412,14 +482,19 @@ class StatementRetrievalIntegrationTest {
                     .registration(registration)
                     .statement(StatementReference.builder().id(target.getId()).build())
                     .build());
+    // Given Context Reference
     store(target, contextReference);
 
+    // When Filtering Statements
+    // Then Does Not Inherit Target Fields
     assertThat(ids(get(combinedQuery(query()))), contains(statementId(1)));
   }
 
   @Test
-  void aRejectedPostBatchDoesNotVoidItsTarget() throws Exception {
+  void givenStoredStatementWhenPostingInvalidVoidingBatchThenRejectsWithoutVoidingTarget()
+      throws Exception {
     final var target = statement(1);
+    // Given Stored Statement
     store(target);
     final var invalid =
         statement(3)
@@ -433,13 +508,54 @@ class StatementRetrievalIntegrationTest {
                     mapper.writeValueAsString(List.of(voiding(2, target.getId()), invalid))))
             .build();
     try (var client = HttpClient.newHttpClient()) {
+
+      // When Posting Invalid Voiding Batch
       final var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+      // Then Rejects Without Voiding Target
       assertEquals(400, response.statusCode(), response.body());
     }
 
     lookup("statementId", target.getId(), 200);
     lookup("voidedStatementId", target.getId(), 404);
     lookup("statementId", UUID.fromString(statementId(2)), 404);
+  }
+
+  @Test
+  void givenReferenceChainWhenGettingReferenceByIdThenReturnsReferenceWithoutExpandingTarget()
+      throws Exception {
+    var otherVerb = URI.create("https://example.com/verbs/confirmed");
+    // Given Reference Chain
+    store(statement(1));
+    store(reference(2, UUID.fromString(statementId(1)), otherVerb));
+    store(reference(3, UUID.fromString(statementId(2)), otherVerb));
+    store(voiding(4, UUID.fromString(statementId(1))));
+
+    // When Getting Reference By Id
+    var response = lookup("statementId", UUID.fromString(statementId(3)), 200);
+
+    // Then Returns Reference Without Expanding Target
+    assertEquals(
+        statementId(2), mapper.readTree(response.body()).path("object").path("id").asText());
+  }
+
+  // Fixtures and requests
+
+  private static Stream<Arguments> referenceTimeRanges() {
+    return Stream.of(
+        Arguments.of(1, 2, List.of(3)),
+        Arguments.of(0, 1, List.of(2)),
+        Arguments.of(null, null, List.of(4, 3, 2)));
+  }
+
+  private static Stream<Arguments> agentQueries() {
+    return Stream.of(
+        Arguments.of("{\"mbox\":\"" + MBOX + "\"}", List.of(42, 41)),
+        Arguments.of(
+            "{\"objectType\":\"Group\",\"mbox\":\"mailto:team@example.com\"}", List.of(42)),
+        Arguments.of(
+            "{\"account\":{\"homePage\":\"https://example.com/accounts\",\"name\":\"team+learner\"}}",
+            List.of(42)));
   }
 
   private Statement reference(int number, UUID target, URI verb) {

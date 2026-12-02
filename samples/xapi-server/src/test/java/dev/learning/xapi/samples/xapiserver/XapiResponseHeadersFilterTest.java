@@ -11,6 +11,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
@@ -22,60 +24,81 @@ class XapiResponseHeadersFilterTest {
   private final XapiResponseHeadersFilter filter =
       new XapiResponseHeadersFilter(new StatementConsistency(Clock.fixed(NOW, ZoneOffset.UTC)));
 
-  @Test
-  void statementHeadersAreSetBeforeTheResponseIsCommittedForEveryHttpMethod() throws Exception {
-    for (String method : new String[] {"GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS"}) {
-      final var request = new MockHttpServletRequest(method, "/xapi/statements");
-      final var response = new MockHttpServletResponse();
-      filter.doFilter(
-          request,
-          response,
-          (req, res) -> {
-            assertEquals("1.0.3", response.getHeader(VERSION));
-            assertEquals(NOW, Instant.parse(response.getHeader(CONSISTENCY)));
-            response.flushBuffer();
-          });
-      assertEquals("1.0.3", response.getHeader(VERSION));
-      assertEquals(NOW.toString(), response.getHeader(CONSISTENCY));
-    }
-  }
-
-  @Test
-  void headersSurviveAnErrorWithoutAResponseBody() throws Exception {
-    final var request = new MockHttpServletRequest("GET", "/xapi/statements");
+  @ParameterizedTest
+  @ValueSource(strings = {"GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS"})
+  void whenFilteringStatementRequestThenHeadersArePresentBeforeAndAfterCommit(String method)
+      throws Exception {
+    final var request = new MockHttpServletRequest(method, "/xapi/statements");
     final var response = new MockHttpServletResponse();
-    filter.doFilter(request, response, (req, res) -> response.sendError(400));
-    assertEquals(400, response.getStatus());
+
+    // When Filtering Statement Request
+    filter.doFilter(
+        request,
+        response,
+        (req, res) -> {
+
+          // Then Headers Are Present Before And After Commit
+          assertEquals("1.0.3", response.getHeader(VERSION));
+          assertEquals(NOW, Instant.parse(response.getHeader(CONSISTENCY)));
+          response.flushBuffer();
+        });
     assertEquals("1.0.3", response.getHeader(VERSION));
     assertEquals(NOW.toString(), response.getHeader(CONSISTENCY));
   }
 
   @Test
-  void versionHeaderAppliesToOtherXapiResourcesWithoutAStatementBoundary() throws Exception {
-    for (String path : new String[] {"/xapi/about", "/xapi/activities/state", "/xapi/missing"}) {
-      final var response = new MockHttpServletResponse();
-      filter.doFilter(new MockHttpServletRequest("GET", path), response, (req, res) -> {});
-      assertEquals("1.0.3", response.getHeader(VERSION));
-      assertNull(response.getHeader(CONSISTENCY));
-    }
+  void whenSendingErrorWithoutBodyThenXapiHeadersArePreserved() throws Exception {
+    final var request = new MockHttpServletRequest("GET", "/xapi/statements");
+    final var response = new MockHttpServletResponse();
+
+    // When Sending Error Without Body
+    filter.doFilter(request, response, (req, res) -> response.sendError(400));
+
+    // Then Xapi Headers Are Preserved
+    assertEquals(400, response.getStatus());
+    assertEquals("1.0.3", response.getHeader(VERSION));
+    assertEquals(NOW.toString(), response.getHeader(CONSISTENCY));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/xapi/about", "/xapi/activities/state", "/xapi/missing"})
+  void whenFilteringOtherXapiResourceThenOnlyVersionHeaderIsPresent(String path) throws Exception {
+    final var request = new MockHttpServletRequest("GET", path);
+    final var response = new MockHttpServletResponse();
+
+    // When Filtering Other Xapi Resource
+    filter.doFilter(request, response, (req, res) -> {});
+
+    // Then Only Version Header Is Present
+    assertEquals("1.0.3", response.getHeader(VERSION));
+    assertNull(response.getHeader(CONSISTENCY));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/", "/xapi-other", "/error"})
+  void whenFilteringUnrelatedPathThenXapiHeadersAreAbsent(String path) throws Exception {
+    final var request = new MockHttpServletRequest("GET", path);
+    final var response = new MockHttpServletResponse();
+
+    // When Filtering Unrelated Path
+    filter.doFilter(request, response, (req, res) -> {});
+
+    // Then Xapi Headers Are Absent
+    assertNull(response.getHeader(VERSION));
+    assertNull(response.getHeader(CONSISTENCY));
   }
 
   @Test
-  void unrelatedPathsDoNotReceiveXapiHeaders() throws Exception {
-    for (String path : new String[] {"/", "/xapi-other", "/error"}) {
-      final var response = new MockHttpServletResponse();
-      filter.doFilter(new MockHttpServletRequest("GET", path), response, (req, res) -> {});
-      assertNull(response.getHeader(VERSION));
-      assertNull(response.getHeader(CONSISTENCY));
-    }
-  }
-
-  @Test
-  void contextPathAndTrailingSlashAreSupported() throws Exception {
+  void whenFilteringStatementPathWithContextAndTrailingSlashThenBothHeadersArePresent()
+      throws Exception {
     final var request = new MockHttpServletRequest("GET", "/lrs/xapi/statements/");
     request.setContextPath("/lrs");
     final var response = new MockHttpServletResponse();
+
+    // When Filtering Statement Path With Context And Trailing Slash
     filter.doFilter(request, response, (req, res) -> {});
+
+    // Then Both Headers Are Present
     assertEquals("1.0.3", response.getHeader(VERSION));
     assertEquals(NOW.toString(), response.getHeader(CONSISTENCY));
   }

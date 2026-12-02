@@ -16,7 +16,12 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
@@ -25,7 +30,7 @@ class AlternateRequestSyntaxFilterTest {
   private final AlternateRequestSyntaxFilter filter = new AlternateRequestSyntaxFilter();
 
   @Test
-  void translatesHeadersParametersAndUtf8ContentBeforeTheChainRuns() throws Exception {
+  void whenFilteringAlternatePutThenChainReceivesTranslatedRequest() throws Exception {
     String content = "{\"text\":\"café + 日本語 & = %\"}";
     var request =
         request(
@@ -39,11 +44,15 @@ class AlternateRequestSyntaxFilterTest {
                 + content.getBytes(StandardCharsets.UTF_8).length);
     request.addHeader("Authorization", "old");
     request.addHeader("Accept-Language", "en-GB");
+
+    // When Filtering Alternate Put
     filter.doFilter(
         request,
         new MockHttpServletResponse(),
         (req, res) -> {
           var translated = (HttpServletRequest) req;
+
+          // Then Chain Receives Translated Request
           assertEquals("PUT", translated.getMethod());
           assertEquals("Basic abc", translated.getHeader("authorization"));
           assertEquals("1.0.3", translated.getHeader("X-Experience-API-Version"));
@@ -73,12 +82,16 @@ class AlternateRequestSyntaxFilterTest {
   }
 
   @Test
-  void emptyGetFormDoesNotExposeTheEnvelopeAsContent() throws Exception {
+  void whenFilteringAlternateGetWithoutContentThenChainReceivesEmptyBody() throws Exception {
+
+    // When Filtering Alternate Get Without Content
     filter.doFilter(
         request("POST", "method=GET", "limit=1"),
         new MockHttpServletResponse(),
         (req, res) -> {
           var translated = (HttpServletRequest) req;
+
+          // Then Chain Receives Empty Body
           assertEquals("GET", translated.getMethod());
           assertEquals("1", translated.getParameter("limit"));
           assertEquals(0, translated.getContentLength());
@@ -87,69 +100,85 @@ class AlternateRequestSyntaxFilterTest {
         });
   }
 
-  @Test
-  void rejectsInvalidEnvelopesWithoutCallingTheChain() throws Exception {
-    for (String query :
-        new String[] {
-          "method=PUT&statementId=123",
-          "method=GET&method=PUT",
-          "method=",
-          "method=PATCH",
-          "method=get",
-          "method=%ZZ"
-        }) {
-      assertBadRequest(request("POST", query, ""));
-    }
-    assertBadRequest(request("PUT", "method=POST", "content=%7B%7D"));
-    assertBadRequest(request("GET", "method=GET", ""));
-    assertBadRequest(request("POST", "method=PUT", "content=%ZZ"));
-    assertBadRequest(request("POST", "method=PUT", "statementId=123"));
-    assertBadRequest(request("POST", "method=POST", ""));
-    assertBadRequest(request("POST", "method=PUT", "content=abc&Content-Length=1"));
-    assertBadRequest(request("POST", "method=PUT", "content=abc&Content-Length=bad"));
-    assertBadRequest(request("POST", "method=PUT", "content=a&content=b"));
-    assertBadRequest(request("POST", "method=GET", "Authorization=a&Authorization=b"));
+  @ParameterizedTest
+  @MethodSource("invalidEnvelopes")
+  void whenFilteringInvalidEnvelopeThenReturnsBadRequestWithoutCallingChain(
+      String method, String query, String body) throws Exception {
+    var request = request(method, query, body);
+    var response = new MockHttpServletResponse();
+
+    // When Filtering Invalid Envelope
+    filter.doFilter(request, response, (req, res) -> fail("Rejected request reached the chain"));
+
+    // Then Returns Bad Request Without Calling Chain
+    assertEquals(400, response.getStatus());
   }
 
-  @Test
-  void leavesOrdinaryRequestsAndUnrelatedPathsUntouched() throws Exception {
-    var ordinary = request("POST", "statementId=123", "unmodified body");
-    var unrelated = request("POST", "method=GET", "unmodified body");
-    unrelated.setRequestURI("/xapi-other");
-    for (var request : new MockHttpServletRequest[] {ordinary, unrelated}) {
-      var called = new AtomicBoolean();
-      filter.doFilter(
-          request,
-          new MockHttpServletResponse(),
-          (req, res) -> {
-            called.set(true);
-            assertSame(request, req);
-            assertEquals(
-                "unmodified body",
-                new String(req.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
-          });
-      assertTrue(called.get());
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void whenFilteringOrdinaryRequestOrUnrelatedPathThenChainReceivesOriginalRequest(
+      boolean unrelatedPath) throws Exception {
+    var request =
+        request("POST", unrelatedPath ? "method=GET" : "statementId=123", "unmodified body");
+    if (unrelatedPath) {
+      request.setRequestURI("/xapi-other");
     }
-  }
+    var called = new AtomicBoolean();
 
-  @Test
-  void supportsContextPaths() throws Exception {
-    var request = request("POST", "method=DELETE", "stateId=progress");
-    request.setContextPath("/lrs");
-    request.setRequestURI("/lrs/xapi/activities/state");
+    // When Filtering Ordinary Request Or Unrelated Path
     filter.doFilter(
         request,
         new MockHttpServletResponse(),
         (req, res) -> {
+          called.set(true);
+
+          // Then Chain Receives Original Request
+          assertSame(request, req);
+          assertEquals(
+              "unmodified body",
+              new String(req.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+        });
+    assertTrue(called.get());
+  }
+
+  @Test
+  void whenFilteringAlternateDeleteWithContextPathThenChainReceivesTranslatedRequest()
+      throws Exception {
+    var request = request("POST", "method=DELETE", "stateId=progress");
+    request.setContextPath("/lrs");
+    request.setRequestURI("/lrs/xapi/activities/state");
+
+    // When Filtering Alternate Delete With Context Path
+    filter.doFilter(
+        request,
+        new MockHttpServletResponse(),
+        (req, res) -> {
+
+          // Then Chain Receives Translated Request
           assertEquals("DELETE", ((HttpServletRequest) req).getMethod());
           assertEquals("progress", req.getParameter("stateId"));
         });
   }
 
-  private void assertBadRequest(MockHttpServletRequest request) throws Exception {
-    var response = new MockHttpServletResponse();
-    filter.doFilter(request, response, (req, res) -> fail("Rejected request reached the chain"));
-    assertEquals(400, response.getStatus());
+  // Fixtures and requests
+
+  private static Stream<Arguments> invalidEnvelopes() {
+    return Stream.of(
+        Arguments.of("POST", "method=PUT&statementId=123", ""),
+        Arguments.of("POST", "method=GET&method=PUT", ""),
+        Arguments.of("POST", "method=", ""),
+        Arguments.of("POST", "method=PATCH", ""),
+        Arguments.of("POST", "method=get", ""),
+        Arguments.of("POST", "method=%ZZ", ""),
+        Arguments.of("PUT", "method=POST", "content=%7B%7D"),
+        Arguments.of("GET", "method=GET", ""),
+        Arguments.of("POST", "method=PUT", "content=%ZZ"),
+        Arguments.of("POST", "method=PUT", "statementId=123"),
+        Arguments.of("POST", "method=POST", ""),
+        Arguments.of("POST", "method=PUT", "content=abc&Content-Length=1"),
+        Arguments.of("POST", "method=PUT", "content=abc&Content-Length=bad"),
+        Arguments.of("POST", "method=PUT", "content=a&content=b"),
+        Arguments.of("POST", "method=GET", "Authorization=a&Authorization=b"));
   }
 
   private static MockHttpServletRequest request(String method, String query, String body) {
