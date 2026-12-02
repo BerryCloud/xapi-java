@@ -15,8 +15,10 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -67,11 +69,20 @@ public class StatementEntity {
   @Column(name = "identity", nullable = false, columnDefinition = "VARCHAR")
   private Set<String> agentIdentities;
 
+  @ElementCollection
+  @CollectionTable(
+      name = "statement_resource_metadata",
+      joinColumns = @JoinColumn(name = "statement_id"),
+      indexes = @Index(name = "statement_resource_identity", columnList = "identity,statement_id"))
+  @OrderColumn(name = "observation_order")
+  private List<StatementResourceMetadata> resourceMetadata;
+
   @Type(JsonType.class)
   @Column(nullable = false, columnDefinition = "BLOB")
   private JsonNode statement;
 
-  StatementEntity(Statement value, JsonNode statement) {
+  StatementEntity(
+      Statement value, JsonNode statement, List<StatementResourceMetadata> resourceMetadata) {
     this.id = value.getId();
     this.stored = value.getStored();
     this.verb = value.getVerb().getId().toString();
@@ -82,5 +93,6 @@ public class StatementEntity {
     this.voiding = referenceId != null && verb.equals("http://adlnet.gov/expapi/verbs/voided");
     this.agentIdentities = StatementAgentIdentity.forStatement(value);
     this.statement = statement;
+    this.resourceMetadata = resourceMetadata;
   }
 }

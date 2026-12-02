@@ -14,6 +14,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -52,20 +53,9 @@ public class StateService {
    */
   public String scope(String activityId, Agent agent) {
     // Names and optional objectType do not form part of an agent's identity.
-    if (agent.getMbox() != null) {
-      return digest(activityId, "mbox", agent.getMbox());
-    }
-    if (agent.getMboxSha1sum() != null) {
-      return digest(activityId, "mbox_sha1sum", agent.getMboxSha1sum());
-    }
-    if (agent.getOpenid() != null) {
-      return digest(activityId, "openid", agent.getOpenid().toString());
-    }
     return digest(
-        activityId,
-        "account",
-        agent.getAccount().getHomePage().toString(),
-        agent.getAccount().getName());
+        Stream.concat(Stream.of(activityId), Arrays.stream(AgentIdentity.parts(agent)))
+            .toArray(String[]::new));
   }
 
   String activityProfileScope(String activityId) {

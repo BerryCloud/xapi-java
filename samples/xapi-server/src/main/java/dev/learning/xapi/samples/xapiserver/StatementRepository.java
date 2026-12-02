@@ -20,6 +20,20 @@ import org.springframework.data.repository.CrudRepository;
 public interface StatementRepository extends CrudRepository<StatementEntity, UUID> {
 
   /**
+   * Finds Agent and Activity observations, including those from voided statements, in stored order.
+   *
+   * @param identity the Agent identifier or Activity IRI key
+   * @return observations from persisted statements
+   */
+  @Query(
+      """
+      select m from StatementEntity s join s.resourceMetadata m
+      where m.identity = :identity
+      order by s.stored, s.id, index(m)
+      """)
+  List<StatementResourceMetadata> findResourceMetadata(String identity);
+
+  /**
    * Finds a statement with the requested voided status, derived from stored voiding statements.
    *
    * @param id the statement ID

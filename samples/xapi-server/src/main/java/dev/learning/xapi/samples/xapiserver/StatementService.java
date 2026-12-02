@@ -170,7 +170,10 @@ public class StatementService {
   }
 
   private StatementEntity toEntity(Statement statement) {
-    return new StatementEntity(statement, mapper.valueToTree(statement));
+    return new StatementEntity(
+        statement,
+        mapper.valueToTree(statement),
+        StatementResourceMetadata.from(statement, mapper));
   }
 
   private Statement convertToStatement(StatementEntity statementEntity) {
