@@ -55,7 +55,14 @@ final class AlternateRequestWrapper extends HttpServletRequestWrapper {
             if (values.size() != 1) {
               throw new IllegalArgumentException("Repeated header");
             }
-            headers.put(name, values);
+            var value = values.getFirst();
+            if (value == null
+                || value.indexOf('\r') >= 0
+                || value.indexOf('\n') >= 0
+                || value.indexOf('\0') >= 0) {
+              throw new IllegalArgumentException("Invalid header value");
+            }
+            headers.set(name, value);
           } else if (!name.equals("content")) {
             parameters.put(name, values.toArray(String[]::new));
           }

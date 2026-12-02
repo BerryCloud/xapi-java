@@ -327,8 +327,9 @@ The form fields `Authorization`, `X-Experience-API-Version`, `Content-Type`,
 content type defaults to JSON; the decoded content length is calculated in UTF-8
 bytes and a supplied inner length must match. Other form fields become resource
 parameters. The translated Authorization and version headers are processed before
-the controllers handle the request. Binary attachments are not supported by this
-syntax.
+the controllers handle the request. A decoded header value containing a carriage
+return, line feed or NUL character returns `400 Bad Request`. Binary attachments
+are not supported by this syntax.
 
 For alternate writes using Basic authentication, include `Authorization` in the
 form or send `X-Experience-API-Version` as an HTTP header. A write with only a form

@@ -178,7 +178,10 @@ class AlternateRequestSyntaxFilterTest {
         Arguments.of("POST", "method=PUT", "content=abc&Content-Length=1"),
         Arguments.of("POST", "method=PUT", "content=abc&Content-Length=bad"),
         Arguments.of("POST", "method=PUT", "content=a&content=b"),
-        Arguments.of("POST", "method=GET", "Authorization=a&Authorization=b"));
+        Arguments.of("POST", "method=GET", "Authorization=a&Authorization=b"),
+        Arguments.of("POST", "method=GET", "authorization=Basic+abc%0D"),
+        Arguments.of("POST", "method=GET", "If-Match=%22etag%22%0A"),
+        Arguments.of("POST", "method=GET", "Content-Type=application%2Fjson%00"));
   }
 
   private static MockHttpServletRequest request(String method, String query, String body) {
