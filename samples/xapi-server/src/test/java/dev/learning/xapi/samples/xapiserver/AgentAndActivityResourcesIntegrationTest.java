@@ -34,9 +34,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** HTTP integration tests for the Agents and Activities lookup Resources. */
+/** HTTP integration tests for the Agents and Activities Resources. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class LookupResourcesIntegrationTest {
+class AgentAndActivityResourcesIntegrationTest {
 
   private static final String ACTIVITY = "https://example.com/activities/café?x=a+b&y=%2F";
   private static final String AGENT = "{\"mbox\":\"mailto:learner@example.com\"}";
@@ -68,7 +68,7 @@ class LookupResourcesIntegrationTest {
     agent.put("name", "Requested name");
     var expected = mapper.createObjectNode().put("objectType", "Person");
     agent.properties().forEach(entry -> expected.putArray(entry.getKey()).add(entry.getValue()));
-    URI uri = lookup("agents", "agent", agent.toString());
+    URI uri = resourceUri("agents", "agent", agent.toString());
 
     var unknown = send("GET", uri);
     assertEquals(200, unknown.statusCode());
@@ -103,11 +103,11 @@ class LookupResourcesIntegrationTest {
     var query =
         "{\"objectType\":\"Agent\",\"name\":\"Later\",\"mbox\":\"mailto:learner@example.com\"}";
 
-    var person = getJson(lookup("agents", "agent", query));
+    var person = getJson(resourceUri("agents", "agent", query));
     assertThat(names(person), containsInAnyOrder("Original", "Later"));
     assertEquals(mapper.readTree("[\"mailto:learner@example.com\"]"), person.get("mbox"));
 
-    var renamed = getJson(lookup("agents", "agent", query.replace("Later", "Requested")));
+    var renamed = getJson(resourceUri("agents", "agent", query.replace("Later", "Requested")));
     assertThat(names(renamed), containsInAnyOrder("Requested", "Original", "Later"));
   }
 
@@ -133,7 +133,8 @@ class LookupResourcesIntegrationTest {
             minimalActivity()));
 
     var query = "{\"account\":{\"name\":\"one\",\"homePage\":\"https://example.com\"}}";
-    assertThat(names(getJson(lookup("agents", "agent", query))), containsInAnyOrder("Learner"));
+    assertThat(
+        names(getJson(resourceUri("agents", "agent", query))), containsInAnyOrder("Learner"));
   }
 
   @Test
@@ -158,16 +159,16 @@ class LookupResourcesIntegrationTest {
     store(document);
 
     assertThat(
-        names(getJson(lookup("agents", "agent", AGENT))),
+        names(getJson(resourceUri("agents", "agent", AGENT))),
         containsInAnyOrder("Member", "Nested", "Instructor"));
     assertEquals(
         "Nested activity",
-        getJson(lookup("activities", "activityId", "https://example.com/nested"))
+        getJson(resourceUri("activities", "activityId", "https://example.com/nested"))
             .at("/definition/name/en")
             .asText());
     assertEquals(
         "Parent activity",
-        getJson(lookup("activities", "activityId", "https://example.com/parent"))
+        getJson(resourceUri("activities", "activityId", "https://example.com/parent"))
             .at("/definition/description/en")
             .asText());
   }
@@ -195,7 +196,7 @@ class LookupResourcesIntegrationTest {
                 .formatted(ACTIVITY));
     post(mapper.writeValueAsString(List.of(french, statement(AGENT, minimalActivity()))), 200);
 
-    var activity = getJson(lookup("activities", "activityId", ACTIVITY));
+    var activity = getJson(resourceUri("activities", "activityId", ACTIVITY));
     assertEquals("Activity", activity.path("objectType").asText());
     assertEquals(ACTIVITY, activity.path("id").asText());
     assertEquals(
@@ -212,7 +213,7 @@ class LookupResourcesIntegrationTest {
         statement(
             AGENT, "{\"id\":\"" + ACTIVITY + "\",\"definition\":{\"name\":{\"en\":\"Updated\"}}}");
     store(update);
-    var updated = getJson(lookup("activities", "activityId", ACTIVITY));
+    var updated = getJson(resourceUri("activities", "activityId", ACTIVITY));
     assertEquals("Updated", updated.at("/definition/name/en").asText());
     assertEquals("Nom français", updated.at("/definition/name/fr").asText());
   }
@@ -221,14 +222,14 @@ class LookupResourcesIntegrationTest {
   @ValueSource(strings = {"https://example.com/unknown", "urn:example:unknown"})
   void unknownActivitiesAndActivitiesWithoutDefinitionsReturnTheRequestedId(String id)
       throws Exception {
-    URI uri = lookup("activities", "activityId", id);
+    URI uri = resourceUri("activities", "activityId", id);
     assertMinimalActivity(id, getJson(uri));
     store(statement(AGENT, "{\"id\":\"" + id + "\"}"));
     assertMinimalActivity(id, getJson(uri));
   }
 
   @Test
-  void rolledBackAndInvalidStatementWritesDoNotContributeLookupMetadata() throws Exception {
+  void rolledBackAndInvalidStatementWritesDoNotContributeResourceMetadata() throws Exception {
     var document =
         statement(
             "{\"name\":\"Rolled back\",\"mbox\":\"mailto:learner@example.com\"}",
@@ -244,15 +245,15 @@ class LookupResourcesIntegrationTest {
     invalid.remove("verb");
     post(mapper.writeValueAsString(List.of(document, invalid)), 400);
 
-    assertFalse(getJson(lookup("agents", "agent", AGENT)).has("name"));
-    assertMinimalActivity(ACTIVITY, getJson(lookup("activities", "activityId", ACTIVITY)));
+    assertFalse(getJson(resourceUri("agents", "agent", AGENT)).has("name"));
+    assertMinimalActivity(ACTIVITY, getJson(resourceUri("activities", "activityId", ACTIVITY)));
   }
 
   @ParameterizedTest
   @CsvSource({"agents,agent", "activities,activityId"})
   void headMatchesGetStatusAndHeadersForKnownAndUnknownResources(String resource, String parameter)
       throws Exception {
-    URI uri = lookup(resource, parameter, resource.equals("agents") ? AGENT : ACTIVITY);
+    URI uri = resourceUri(resource, parameter, resource.equals("agents") ? AGENT : ACTIVITY);
     assertHeadMatches(uri);
     store(
         statement(
@@ -266,10 +267,10 @@ class LookupResourcesIntegrationTest {
   void rejectsDuplicateUnknownAndIncorrectlyCapitalisedParameters(String resource, String parameter)
       throws Exception {
     var value = resource.equals("agents") ? AGENT : ACTIVITY;
-    var uri = lookup(resource, parameter, value);
+    var uri = resourceUri(resource, parameter, value);
     assertBadRequest(URI.create(uri + "&" + uri.getRawQuery()));
     assertBadRequest(URI.create(uri + "&unknown=value"));
-    assertBadRequest(lookup(resource, parameter.toUpperCase(java.util.Locale.ROOT), value));
+    assertBadRequest(resourceUri(resource, parameter.toUpperCase(java.util.Locale.ROOT), value));
   }
 
   @ParameterizedTest
@@ -292,14 +293,14 @@ class LookupResourcesIntegrationTest {
         "{\"openid\":\"relative\"}"
       })
   void invalidAgentParametersReturn400ForGetAndHead(String agent) throws Exception {
-    assertBadRequest(lookup("agents", "agent", agent));
+    assertBadRequest(resourceUri("agents", "agent", agent));
   }
 
   @ParameterizedTest
   @ValueSource(
       strings = {"", "relative", "/relative", "https://invalid iri", "[]", "{}", "42", ":bad"})
   void invalidActivityParametersReturn400ForGetAndHead(String id) throws Exception {
-    assertBadRequest(lookup("activities", "activityId", id));
+    assertBadRequest(resourceUri("activities", "activityId", id));
   }
 
   @ParameterizedTest
@@ -377,7 +378,7 @@ class LookupResourcesIntegrationTest {
   }
 
   private URI statementUri(ObjectNode statement) {
-    return lookup("statements", "statementId", statement.path("id").asText());
+    return resourceUri("statements", "statementId", statement.path("id").asText());
   }
 
   private JsonNode getJson(URI uri) throws Exception {
@@ -394,7 +395,7 @@ class LookupResourcesIntegrationTest {
     }
   }
 
-  private URI lookup(String resource, String parameter, String value) {
+  private URI resourceUri(String resource, String parameter, String value) {
     return URI.create(
         base()
             + "/xapi/"

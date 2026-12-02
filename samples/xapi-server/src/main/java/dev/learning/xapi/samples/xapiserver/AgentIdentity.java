@@ -7,7 +7,7 @@ package dev.learning.xapi.samples.xapiserver;
 import dev.learning.xapi.model.Agent;
 import tools.jackson.databind.node.JsonNodeFactory;
 
-/** Identifier components shared by document scopes and Agent lookups. */
+/** Identifier components shared by document scopes and the Agent Resource. */
 final class AgentIdentity {
 
   private AgentIdentity() {}

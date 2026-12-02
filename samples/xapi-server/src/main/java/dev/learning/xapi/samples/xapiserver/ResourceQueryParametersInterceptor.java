@@ -11,12 +11,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerInterceptor;
 
-/** Requires one correctly named lookup parameter without duplicate values. */
-final class LookupQueryParametersInterceptor implements HandlerInterceptor {
+/** Requires one correctly named resource parameter without duplicate values. */
+final class ResourceQueryParametersInterceptor implements HandlerInterceptor {
 
   private final String parameter;
 
-  LookupQueryParametersInterceptor(String parameter) {
+  ResourceQueryParametersInterceptor(String parameter) {
     this.parameter = parameter;
   }
 
@@ -25,7 +25,7 @@ final class LookupQueryParametersInterceptor implements HandlerInterceptor {
       HttpServletRequest request, HttpServletResponse response, Object handler) {
     var parameters = request.getParameterMap();
     if (!parameters.keySet().equals(Set.of(parameter)) || parameters.get(parameter).length != 1) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid lookup parameter");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid resource parameter");
     }
     return true;
   }

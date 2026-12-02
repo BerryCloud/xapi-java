@@ -22,11 +22,11 @@ public class WebMvcConfiguration implements WebMvcConfigurer {
   @Override
   public void addInterceptors(InterceptorRegistry registry) {
     registry
-        .addInterceptor(new LookupQueryParametersInterceptor("agent"))
-        .addPathPatterns("/xapi/agents");
+        .addInterceptor(new ResourceQueryParametersInterceptor("agent"))
+        .addPathPatterns(AgentController.AGENTS);
     registry
-        .addInterceptor(new LookupQueryParametersInterceptor("activityId"))
-        .addPathPatterns("/xapi/activities");
+        .addInterceptor(new ResourceQueryParametersInterceptor("activityId"))
+        .addPathPatterns(ActivityController.ACTIVITIES);
     registry
         .addInterceptor(new StatementQueryParametersInterceptor())
         .addPathPatterns("/xapi/statements");

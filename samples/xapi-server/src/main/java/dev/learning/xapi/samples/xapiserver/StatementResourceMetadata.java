@@ -27,7 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 @Embeddable
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-class LookupMetadata {
+class StatementResourceMetadata {
 
   @Column(name = "identity", nullable = false, columnDefinition = "VARCHAR")
   private String identity;
@@ -36,13 +36,13 @@ class LookupMetadata {
   @Column(name = "metadata", nullable = false, columnDefinition = "BLOB")
   private JsonNode metadata;
 
-  private LookupMetadata(String identity, JsonNode metadata) {
+  private StatementResourceMetadata(String identity, JsonNode metadata) {
     this.identity = identity;
     this.metadata = metadata;
   }
 
-  static List<LookupMetadata> from(Statement statement, ObjectMapper mapper) {
-    List<LookupMetadata> result = new ArrayList<>();
+  static List<StatementResourceMetadata> from(Statement statement, ObjectMapper mapper) {
+    List<StatementResourceMetadata> result = new ArrayList<>();
     collect(statement.getActor(), result, mapper);
     collect(statement.getObject(), result, mapper);
     collect(statement.getAuthority(), result, mapper);
@@ -50,15 +50,17 @@ class LookupMetadata {
     return result;
   }
 
-  private static void collect(Object value, List<LookupMetadata> result, ObjectMapper mapper) {
+  private static void collect(
+      Object value, List<StatementResourceMetadata> result, ObjectMapper mapper) {
     switch (value) {
       case Agent agent ->
-          result.add(new LookupMetadata(AgentIdentity.key(agent), mapper.valueToTree(agent)));
+          result.add(
+              new StatementResourceMetadata(AgentIdentity.key(agent), mapper.valueToTree(agent)));
       case Group group -> collect(group.getMember(), result, mapper);
       case Activity activity -> {
         if (activity.getDefinition() != null) {
           result.add(
-              new LookupMetadata(
+              new StatementResourceMetadata(
                   "activity:" + activity.getId(), mapper.valueToTree(activity.getDefinition())));
         }
       }

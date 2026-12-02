@@ -71,17 +71,18 @@ public class StatementEntity {
 
   @ElementCollection
   @CollectionTable(
-      name = "statement_lookup",
+      name = "statement_resource_metadata",
       joinColumns = @JoinColumn(name = "statement_id"),
-      indexes = @Index(name = "statement_lookup_identity", columnList = "identity,statement_id"))
+      indexes = @Index(name = "statement_resource_identity", columnList = "identity,statement_id"))
   @OrderColumn(name = "observation_order")
-  private List<LookupMetadata> lookupMetadata;
+  private List<StatementResourceMetadata> resourceMetadata;
 
   @Type(JsonType.class)
   @Column(nullable = false, columnDefinition = "BLOB")
   private JsonNode statement;
 
-  StatementEntity(Statement value, JsonNode statement, List<LookupMetadata> lookupMetadata) {
+  StatementEntity(
+      Statement value, JsonNode statement, List<StatementResourceMetadata> resourceMetadata) {
     this.id = value.getId();
     this.stored = value.getStored();
     this.verb = value.getVerb().getId().toString();
@@ -92,6 +93,6 @@ public class StatementEntity {
     this.voiding = referenceId != null && verb.equals("http://adlnet.gov/expapi/verbs/voided");
     this.agentIdentities = StatementAgentIdentity.forStatement(value);
     this.statement = statement;
-    this.lookupMetadata = lookupMetadata;
+    this.resourceMetadata = resourceMetadata;
   }
 }

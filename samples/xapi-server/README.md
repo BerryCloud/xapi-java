@@ -1,6 +1,6 @@
 # xAPI server
 
-This sample demonstrates how the xAPI model can be used in applications that receive xAPI statements, look up Agents and Activities, and store state and profile documents. The teaching example implements a subset of xAPI.
+This sample demonstrates how the xAPI model can be used in applications that receive xAPI statements, retrieve Agent and Activity information, and store state and profile documents. The teaching example implements a subset of xAPI.
 
 ## Lombok Usage
 
@@ -222,7 +222,7 @@ replace. A PUT without either header returns 400 for a missing document or 409
 with instructions to fetch the current ETag for an existing document. A failed
 precondition returns 412. POST and DELETE also honor supplied preconditions.
 
-## Agent and Activity lookups
+## Agent and Activity resources
 
 GET and HEAD `/xapi/agents` require a JSON `agent` with exactly one inverse
 functional identifier, using the same validation and identity rules as Agent
@@ -236,11 +236,11 @@ descriptions merge by language across writes; later values replace earlier
 values for the same language. An unknown Activity, or one without a definition,
 receives `200 OK` with its requested ID.
 
-Lookup observations are persisted in the same transaction as each statement,
+Resource metadata is persisted in the same transaction as each statement,
 including Agents and Activities in groups, context and SubStatements. Original
 statement documents remain unchanged. Activity definition resolution is separate
 from the HTTP response so future canonical statement formatting can reuse it.
-Missing or invalid lookup parameters return `400 Bad Request`. HEAD returns the
+Missing or invalid resource parameters return `400 Bad Request`. HEAD returns the
 corresponding GET status and headers with an empty body.
 
 ## Response headers
