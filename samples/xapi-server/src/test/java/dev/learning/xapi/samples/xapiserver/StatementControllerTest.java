@@ -77,6 +77,7 @@ class StatementControllerTest {
 
   @MockitoBean private StatementService statementService;
   @MockitoBean private StatementAttachments statementAttachments;
+  @MockitoBean private StatementFormats formats;
 
   @ParameterizedTest
   @ValueSource(strings = {"text/plain", "multipart/form-data; boundary=example"})
@@ -290,7 +291,10 @@ class StatementControllerTest {
     "limit,-1",
     "limit,1.5",
     "limit,0x1",
-    "ascending,1"
+    "ascending,1",
+    "related_agents,yes",
+    "related_activities,1",
+    "format,invalid"
   })
   void whenGettingStatementsWithInvalidParameterValueThenRejectsWithoutCallingService(
       String name, String value) throws Exception {

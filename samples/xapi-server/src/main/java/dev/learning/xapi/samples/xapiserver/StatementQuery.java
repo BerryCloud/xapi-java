@@ -13,8 +13,10 @@ import java.util.UUID;
 /** Filters and continuation position for a statement list request. */
 record StatementQuery(
     Actor agent,
+    boolean relatedAgents,
     URI verb,
     URI activity,
+    boolean relatedActivities,
     UUID registration,
     Instant since,
     Instant until,

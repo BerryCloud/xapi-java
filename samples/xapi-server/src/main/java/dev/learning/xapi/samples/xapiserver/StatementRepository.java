@@ -20,9 +20,10 @@ import org.springframework.data.repository.CrudRepository;
 public interface StatementRepository extends CrudRepository<StatementEntity, UUID> {
 
   /**
-   * Finds Agent and Activity observations, including those from voided statements, in stored order.
+   * Finds Agent, Activity and Verb observations, including those from voided statements, in stored
+   * order.
    *
-   * @param identity the Agent identifier or Activity IRI key
+   * @param identity the Agent identifier, Activity IRI or Verb IRI key
    * @return observations from persisted statements
    */
   @Query(
@@ -32,6 +33,10 @@ public interface StatementRepository extends CrudRepository<StatementEntity, UUI
       order by s.stored, s.id, index(m)
       """)
   List<StatementResourceMetadata> findResourceMetadata(String identity);
+
+  /** Returns statements whose related identities have yet to be indexed. */
+  @Query("select s from StatementEntity s where s.relatedIdentities is empty")
+  List<StatementEntity> findUnindexed();
 
   /**
    * Finds a statement with the requested voided status, derived from stored voiding statements.
@@ -57,8 +62,10 @@ public interface StatementRepository extends CrudRepository<StatementEntity, UUI
    * statement. Cycle detection terminates self references and circular reference chains.
    *
    * @param agent the agent or identified group identity
+   * @param relatedAgents whether to match agents beyond the outer actor and object
    * @param verb the verb IRI
    * @param activity the object activity IRI
+   * @param relatedActivity the related activity key, or null for an object-only filter
    * @param registration the context registration UUID
    * @param since the exclusive lower bound
    * @param until the inclusive upper bound
@@ -89,7 +96,9 @@ public interface StatementRepository extends CrudRepository<StatementEntity, UUI
         ))
         and (:activity is null or exists (
           select 1 from referenceChain r join StatementEntity t on t.id = r.target
-          where r.source = s.id and t.activity = :activity
+          where r.source = s.id and (
+            t.activity = :activity or :relatedActivity member of t.relatedIdentities
+          )
         ))
         and (:registration is null or exists (
           select 1 from referenceChain r join StatementEntity t on t.id = r.target
@@ -97,7 +106,10 @@ public interface StatementRepository extends CrudRepository<StatementEntity, UUI
         ))
         and (:agent is null or exists (
           select 1 from referenceChain r join StatementEntity t on t.id = r.target
-          where r.source = s.id and :agent member of t.agentIdentities
+          where r.source = s.id and (
+            :agent member of t.agentIdentities
+            or (:relatedAgents = true and :agent member of t.relatedIdentities)
+          )
         ))
         and (:cursorStored is null
              or (:ascending = true and (s.stored, s.id) > (:cursorStored, :cursorId))
@@ -105,8 +117,10 @@ public interface StatementRepository extends CrudRepository<StatementEntity, UUI
       """)
   List<StatementEntity> findMatchingPage(
       String agent,
+      boolean relatedAgents,
       String verb,
       String activity,
+      String relatedActivity,
       UUID registration,
       Instant since,
       Instant until,

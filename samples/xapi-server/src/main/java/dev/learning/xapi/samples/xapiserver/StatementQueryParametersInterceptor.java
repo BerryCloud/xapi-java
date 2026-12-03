@@ -35,12 +35,15 @@ public class StatementQueryParametersInterceptor implements HandlerInterceptor {
 
   private static final Set<String> SINGLE_STATEMENT_PARAMETERS = Set.of("format", "attachments");
 
-  private static final Set<String> LIST_PARAMETERS =
+  private static final Set<String> SINGLE_VALUE_PARAMETERS =
       Set.of(
           "agent",
           "verb",
           "activity",
           "registration",
+          "related_activities",
+          "related_agents",
+          "format",
           "since",
           "until",
           "limit",
@@ -70,17 +73,23 @@ public class StatementQueryParametersInterceptor implements HandlerInterceptor {
               HttpStatus.BAD_REQUEST, id + " may only be combined with format and attachments");
         }
       }
-      for (final var name : LIST_PARAMETERS) {
+      for (final var name : SINGLE_VALUE_PARAMETERS) {
         final var values = request.getParameterValues(name);
         if (values != null && (values.length != 1 || values[0].isBlank())) {
           throw new ResponseStatusException(
               HttpStatus.BAD_REQUEST, "Invalid " + name + " parameter");
         }
       }
-      final var ascending = request.getParameter("ascending");
-      if (ascending != null && !ascending.equals("true") && !ascending.equals("false")) {
-        throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST, "ascending must be true or false");
+      for (final var name : List.of("ascending", "related_agents", "related_activities")) {
+        final var value = request.getParameter(name);
+        if (value != null && !value.equals("true") && !value.equals("false")) {
+          throw new ResponseStatusException(
+              HttpStatus.BAD_REQUEST, name + " must be true or false");
+        }
+      }
+      final var format = request.getParameter("format");
+      if (format != null && !Set.of("exact", "ids", "canonical").contains(format)) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid statement format");
       }
     }
     return true;

@@ -46,7 +46,8 @@ class StatementSignaturesTest {
   @BeforeAll
   static void createSigningFixtures() throws Exception {
     validators = Validation.buildDefaultValidatorFactory();
-    signatures = new StatementSignatures(MAPPER, validators.getValidator());
+    signatures =
+        new StatementSignatures(MAPPER, validators.getValidator(), new StatementComparison(MAPPER));
     signing = StatementSigningFixtures.create();
   }
 

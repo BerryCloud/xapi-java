@@ -25,7 +25,10 @@ final class StatementAgentIdentity {
     return identities;
   }
 
-  private static void addIdentities(Set<String> identities, Actor actor) {
+  static void addIdentities(Set<String> identities, Actor actor) {
+    if (actor == null) {
+      return;
+    }
     final var identity = key(actor);
     if (identity != null) {
       identities.add(identity);
