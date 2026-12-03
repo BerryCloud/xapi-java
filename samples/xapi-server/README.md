@@ -123,6 +123,107 @@ explicitly, either as an HTTP header or in the alternate request form. For
 Storyline-style alternate writes, the form can carry both Authorization and
 the xAPI version without a CSRF token.
 
+## Statement ingestion
+
+Both ingestion modes validate the complete request, including attachments and
+signatures, before accepting any part of it. PUT returns `204 No Content`.
+POST returns `200 OK` with all IDs in request order, including generated IDs
+and IDs already recorded. Repeating a supplied ID in the same POST returns
+`400 Bad Request` for the whole batch.
+
+Statement IDs use first-write-wins semantics. If an accepted statement's ID
+already exists, the LRS logs the ID, skips that statement, and continues with the
+rest of the batch. The original document, stored timestamp, attachments and
+resource metadata are preserved. Silently skipping a statement with different
+content deliberately departs from xAPI 1.0.3's SHOULD recommendation to compare
+the statements and return `409 Conflict` on a mismatch.
+[PUT requirement](https://github.com/adlnet/xAPI-Spec/blob/1.0.3/xAPI-Communication.md#2.1.1.s2.b3) · [POST requirement](https://github.com/adlnet/xAPI-Spec/blob/1.0.3/xAPI-Communication.md#2.1.2.s2.b5)
+
+### Immediate mode
+
+Immediate mode is the default and makes a statement queryable before returning
+success. The following properties select it explicitly and preserve data across
+restarts for a single sample server.
+
+```properties
+xapi.ingestion.mode=immediate
+spring.datasource.url=jdbc:h2:file:./data/lrs
+spring.jpa.hibernate.ddl-auto=update
+```
+
+Without an explicit data source, the sample uses transient in-memory H2.
+
+### FIFO mode with separate API and worker processes
+
+FIFO success means the complete batch has been committed to a durable database
+inbox. Statements become queryable after the worker commits them. A GET by ID
+can return `404 Not Found` between acceptance and processing. The API does not
+look up existing IDs during acceptance. The worker checks them when processing
+the head batch.
+
+Run a file-backed H2 TCP server and point each API and worker process at the same
+database. Create the database first with H2 Shell using a local file URL such as
+`jdbc:h2:file:/var/lib/xapi/lrs` and supply database credentials. Close the Shell,
+then start the TCP server on the database host.
+
+```bash
+java -cp "$H2_JAR" org.h2.tools.Server -tcp -tcpPort 9092 -baseDir /var/lib/xapi
+```
+
+Use the H2 version from the sample's Maven dependencies. The example uses
+loopback access to H2. For deployments across hosts, configure H2 TCP access
+on a private network and use TLS. Place the database files on persistent storage.
+FIFO startup requires a file-backed H2 database and sets its write delay to zero,
+so the configured database user needs permission to initialize the inbox and set
+the write delay.
+
+Use these shared properties for both process types. Supply the same database
+credentials to both via `SPRING_DATASOURCE_USERNAME` and
+`SPRING_DATASOURCE_PASSWORD`.
+
+```properties
+spring.datasource.url=jdbc:h2:tcp://127.0.0.1:9092/./lrs
+spring.jpa.hibernate.ddl-auto=validate
+xapi.ingestion.mode=fifo
+```
+
+On a new database, bootstrap the JPA tables with one API process using
+`spring.jpa.hibernate.ddl-auto=update` before starting replicas with `validate`.
+Set the API's authentication properties as described above. Add the following
+role-specific properties to the shared configuration.
+
+| Property | API process | Worker process |
+| --- | --- | --- |
+| `spring.main.web-application-type` | `servlet` | `none` |
+| `spring.main.keep-alive` | default | `true` |
+| `xapi.ingestion.worker.enabled` | `false` (default) | `true` |
+| `xapi.ingestion.worker.poll-interval` | unused | `100ms` (default) |
+| `xapi.ingestion.watermark-refresh-interval` | `250ms` (default) | unused |
+
+For example, put the shared and role-specific properties into `api.properties`
+and `worker.properties`, then start the sample from separate processes.
+
+```bash
+java -jar "$LRS_JAR" --spring.config.additional-location=file:./api.properties
+java -jar "$LRS_JAR" --spring.config.additional-location=file:./worker.properties
+```
+
+Use `./mvnw -pl samples/xapi-server package spring-boot:repackage -DskipTests`
+after the build in [Running the Server](#running-the-server) to produce the
+executable jar.
+
+API replicas assign one stored timestamp per batch in durable acceptance order.
+Worker replicas compete for a database lock, so only one of them processes the
+head at a time. A successful worker transaction commits the statements,
+attachments and resource metadata, removes the batch, and advances the
+watermark. A failure rolls everything back and leaves the head for retry,
+holding back later batches and the watermark until the failure is resolved.
+An idle worker advances the watermark under the same ordering so it stays
+current without moving past an accepted batch.
+
+Run a single ingestion mode per database. When switching to immediate mode,
+stop FIFO producers and drain the inbox before stopping workers.
+
 ## Statement query parameters
 
 Statement requests reject unknown or incorrectly capitalised parameter names with
@@ -184,12 +285,7 @@ preferences across pages. Both projections retain attachment metadata and any
 requested binary parts.
 
 After validation, a new statement with an omitted `timestamp` receives the
-same value as `stored`. The LRS preserves a supplied timestamp. An equivalent
-PUT or POST retry succeeds without changing the stored statement or its
-attachments and resource metadata. A conflicting ID returns `409 Conflict`,
-and a repeated ID within a POST batch returns `400 Bad Request`. A rejected
-batch leaves all statements and attachments unchanged. Successful POST
-responses list IDs in request order.
+same value as `stored`. The LRS preserves a supplied timestamp.
 
 ## Multipart attachments and signed statements
 
@@ -206,8 +302,8 @@ An attachment without supplied bytes requires a `fileUrl`. The sample preserves
 that metadata and does not fetch remote content. Unreferenced parts, missing
 bytes, malformed multipart bodies, and inconsistent digests, lengths or headers
 return 400. The multipart parser accepts at most 100 parts, 10 KiB of headers per
-part and 64 MiB per request. The complete batch is validated before statements
-or bytes are written; both are committed in one database transaction.
+part and 64 MiB per request. The complete batch is validated before acceptance. Statements and their bytes
+become queryable in the same database transaction.
 
 Attachment writes use H2's atomic `MERGE` by digest, so concurrent uploads sharing
 a new attachment can both commit. Digests are written in a consistent order to
@@ -366,9 +462,16 @@ later patch releases. A missing, malformed, or unsupported version returns
 
 A servlet filter adds `X-Experience-API-Version: 1.0.3` to responses under `/xapi`, including errors. Statement Resource responses also include `X-Experience-API-Consistent-Through`, an ISO 8601 timestamp before which all stored statements are available for retrieval.
 
-The consistency timestamp is a conservative snapshot taken before request handling. It can lag behind statements accepted or retrieved during that request. Statement writes are tracked from timestamp assignment until repository commit (or completion of an enclosing Spring transaction). Concurrent writes completing out of order cannot advance the boundary past an earlier pending write. When no writes are pending, the boundary advances with the clock; clock regression cannot backdate subsequently assigned stored timestamps.
+The filter snapshots the timestamp before handling each request, including
+requests that return errors. In immediate mode, the single-instance tracker
+covers writes from timestamp assignment through transaction completion and
+advances with the clock when idle.
 
-This tracker assumes a single application instance and synchronous repository writes. Multiple writers in separate instances or asynchronous persistence would require coordinated tracking of durable writes.
+In FIFO mode, each API replica loads the committed watermark at startup and
+refreshes it in the background. Requests read only the local cache. A failed
+refresh leaves the last known safe value in place. The sample uses one database
+for reads and writes. If you add read-replica routing, source the API's
+watermark refresh from the same replica serving its statement GETs.
 
 ## Alternate request syntax
 

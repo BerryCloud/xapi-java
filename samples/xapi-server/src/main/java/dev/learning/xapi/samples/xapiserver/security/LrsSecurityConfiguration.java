@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -56,6 +57,7 @@ public class LrsSecurityConfiguration {
       Pattern.compile("\\$2[aby]\\$(?:0[4-9]|[12][0-9]|3[01])\\$[./A-Za-z0-9]{53}");
 
   @Bean
+  @ConditionalOnWebApplication
   SecurityFilterChain xapiSecurity(HttpSecurity http, LrsSecurityProperties properties)
       throws Exception {
     var paths = PathPatternRequestMatcher.withDefaults();

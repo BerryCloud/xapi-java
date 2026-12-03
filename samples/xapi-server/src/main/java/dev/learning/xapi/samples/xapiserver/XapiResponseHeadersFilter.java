@@ -9,6 +9,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -16,17 +17,18 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Adds xAPI response headers before controllers can commit a response, including errors. */
 @Component
+@ConditionalOnWebApplication
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class XapiResponseHeadersFilter extends OncePerRequestFilter {
 
-  private final StatementConsistency consistency;
+  private final StatementWatermark consistency;
 
   /**
    * Creates the response header filter.
    *
    * @param consistency the statement retrieval boundary tracker
    */
-  public XapiResponseHeadersFilter(StatementConsistency consistency) {
+  public XapiResponseHeadersFilter(StatementWatermark consistency) {
     this.consistency = consistency;
   }
 

@@ -6,6 +6,7 @@ package dev.learning.xapi.samples.xapiserver;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * This sample demonstrates how the xAPI model can be used in applications that receive statements.
@@ -21,6 +22,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * @author István Rátkai (Selindek)
  */
 @SpringBootApplication
+@EnableScheduling
 public class XapiServerApplication {
 
   /**
