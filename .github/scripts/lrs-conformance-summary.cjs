@@ -30,20 +30,51 @@ function summarise(directory, exitCode, version) {
   return summary;
 }
 
-if (require.main === module) {
-  try {
-    const summary = summarise(process.argv[2], Number(process.argv[3]), process.argv[4]);
-    console.log(summary);
-    if (process.env.GITHUB_STEP_SUMMARY) {
-      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+function formatTimings(env, reportComplete) {
+  const {
+    LRS_WARMUP_START: warmupStart, LRS_WARMUP_END: warmupEnd,
+    LRS_RUNNER_START: runnerStart, LRS_RUNNER_END: runnerEnd,
+    LRS_TIMING_END: stepEnd, LRS_CONFORMANCE_EXIT: stepExit,
+  } = env;
+  const runnerComplete = runnerEnd && reportComplete;
+  const phases = [
+    ['LRS warm-up', warmupStart, warmupEnd || stepEnd, warmupEnd],
+    ['ADL runner wall time', runnerStart, runnerEnd || stepEnd, runnerComplete],
+    ['Total conformance time after readiness', warmupStart, runnerEnd || stepEnd,
+      runnerComplete && stepExit === '0'],
+  ];
+  const lines = [];
+  for (const [label, start, end, complete] of phases) {
+    if (!/^\d+\.\d{2}$/.test(start) || !/^\d+\.\d{2}$/.test(end)) {
+      continue;
     }
+    const seconds = Number(end) - Number(start);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      lines.push(`- ${label}: ${seconds.toFixed(2)} s${complete ? '' : ' (incomplete)'}\n`);
+    }
+  }
+  return lines.length ? `\n${lines.join('')}` : '';
+}
+
+if (require.main === module) {
+  const [directory, exitCode, version] = process.argv.slice(2);
+  let summary;
+  try {
+    if (!exitCode) {
+      throw new Error('ADL runner did not return an exit code.');
+    }
+    summary = summarise(directory, Number(exitCode), version);
   } catch (error) {
     console.error(`Conformance run failed: ${error.message}`);
-    if (process.env.GITHUB_STEP_SUMMARY) {
-      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-        '**Conformance run incomplete.** No reliable pass/fail counts are available. See the detailed results artefact.\n');
-    }
+    summary = '**Conformance run incomplete.** No reliable pass/fail counts are available. See the detailed results artefact.\n';
     process.exitCode = 1;
+  }
+  summary += formatTimings(process.env, !process.exitCode);
+  if (!process.exitCode) {
+    console.log(summary);
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   }
 }
 

@@ -21,6 +21,23 @@ function fixture(t, overrides = {}) {
   return directory;
 }
 
+function runSummary(directory, exitCode, timings = {}) {
+  const summaryPath = path.join(directory, 'summary.md');
+  const { status } = spawnSync(process.execPath,
+    [path.join(__dirname, 'lrs-conformance-summary.cjs'), directory, exitCode, '1.0.3'],
+    { encoding: 'utf8', env: { ...process.env, ...timings, GITHUB_STEP_SUMMARY: summaryPath } });
+  return { status, summary: fs.readFileSync(summaryPath, 'utf8') };
+}
+
+const completedTimings = {
+  LRS_WARMUP_START: '100.01',
+  LRS_WARMUP_END: '100.24',
+  LRS_RUNNER_START: '100.26',
+  LRS_RUNNER_END: '170.36',
+  LRS_TIMING_END: '170.91',
+  LRS_CONFORMANCE_EXIT: '0',
+};
+
 test('reports failures informationally, including wrapped upstream exit codes', t => {
   assert.equal(summarise(fixture(t), 4, '1.0.3'), '**Passed: 40 · Failed: 260**\n');
 });
@@ -73,13 +90,70 @@ test('rejects missing, truncated or multiple result logs', t => {
 });
 
 test('CLI writes the Actions summary and fails only for runner/report errors', t => {
+  assert.deepEqual(runSummary(fixture(t), '4'), {
+    status: 0, summary: '**Passed: 40 · Failed: 260**\n',
+  });
+  const { status, summary } = runSummary(fixture(t), '1');
+  assert.equal(status, 1);
+  assert.match(summary, /Conformance run incomplete/);
+  assert.doesNotMatch(summary, /wall time|warm-up|seconds/);
+});
+
+test('CLI adds timings in seconds after passed, failed and not-run counts', t => {
+  const directory = fixture(t, {
+    summary: { total: 310, passed: 40, failed: 260, version: '1.0.3' },
+  });
+  assert.deepEqual(runSummary(directory, '4', completedTimings), {
+    status: 0,
+    summary: '**Passed: 40 · Failed: 260**\n\n'
+      + 'Not run: 10 of 310 discovered tests (pending or blocked by failed hooks).\n\n'
+      + '- LRS warm-up: 0.23 s\n'
+      + '- ADL runner wall time: 70.10 s\n'
+      + '- Total conformance time after readiness: 70.35 s\n',
+  });
+});
+
+test('CLI reports incomplete warm-up and total time when the runner never starts', t => {
+  const { status, summary } = runSummary(fixture(t), '', {
+    LRS_WARMUP_START: '100.01',
+    LRS_TIMING_END: '110.02',
+    LRS_CONFORMANCE_EXIT: '1',
+  });
+  assert.equal(status, 1);
+  assert.match(summary, /Conformance run incomplete/);
+  assert.match(summary, /LRS warm-up: 10\.01 s \(incomplete\)/);
+  assert.match(summary, /Total conformance time after readiness: 10\.01 s \(incomplete\)/);
+  assert.doesNotMatch(summary, /ADL runner wall time|\*\*Passed/);
+});
+
+test('CLI reports incomplete runner and total time for a timed-out run', t => {
+  const directory = fixture(t, { state: 'started' });
+  const { status, summary } = runSummary(directory, '124', completedTimings);
+  assert.equal(status, 1);
+  assert.match(summary, /Conformance run incomplete/);
+  assert.match(summary, /LRS warm-up: 0\.23 s\n/);
+  assert.match(summary, /ADL runner wall time: 70\.10 s \(incomplete\)/);
+  assert.match(summary, /Total conformance time after readiness: 70\.35 s \(incomplete\)/);
+});
+
+test('CLI keeps completed counts when the workflow detects that the LRS exited', t => {
+  const { status, summary } = runSummary(fixture(t), '4', {
+    ...completedTimings, LRS_CONFORMANCE_EXIT: '1',
+  });
+  assert.equal(status, 0);
+  assert.match(summary, /\*\*Passed: 40 · Failed: 260\*\*/);
+  assert.match(summary, /ADL runner wall time: 70\.10 s\n/);
+  assert.match(summary, /Total conformance time after readiness: 70\.35 s \(incomplete\)/);
+});
+
+test('CLI keeps report contents and invalid timing values out of the Actions summary', t => {
   const directory = fixture(t);
-  const summaryPath = path.join(directory, 'summary.md');
-  const run = exitCode => spawnSync(process.execPath,
-    [path.join(__dirname, 'lrs-conformance-summary.cjs'), directory, exitCode, '1.0.3'],
-    { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath } });
-  assert.equal(run('4').status, 0);
-  assert.equal(fs.readFileSync(summaryPath, 'utf8'), '**Passed: 40 · Failed: 260**\n');
-  assert.equal(run('1').status, 1);
-  assert.match(fs.readFileSync(summaryPath, 'utf8'), /Conformance run incomplete/);
+  const raw = 'example-credential and HTTP response body';
+  fs.writeFileSync(path.join(directory, 'run.log'), raw);
+  const { status, summary } = runSummary(directory, '1', {
+    ...completedTimings, LRS_RUNNER_START: raw,
+  });
+  assert.equal(status, 1);
+  assert.match(summary, /Conformance run incomplete/);
+  assert.doesNotMatch(summary, /example-credential|HTTP response body|ADL runner wall time/);
 });

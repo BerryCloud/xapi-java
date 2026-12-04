@@ -73,7 +73,7 @@ jobs:
         run: |
           ./mvnw -B -pl samples/xapi-server -am install -DskipTests
           ./mvnw -B -pl samples/xapi-server package spring-boot:repackage -DskipTests
-      - name: Run conformance suite and publish counts
+      - name: Run conformance suite and publish summary
         shell: bash
         run: |
           mkdir -p target/lrs-conformance-results
@@ -97,7 +97,21 @@ jobs:
             '--spring.datasource.url=jdbc:h2:mem:conformance;DB_CLOSE_DELAY=-1' \
             > target/lrs-conformance-results/server.log 2>&1 &
           server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          finish_conformance() {
+            local step_exit=$? elapsed_end
+            if [[ -v warmup_start ]]; then
+              read -r elapsed_end _ < /proc/uptime
+              LRS_WARMUP_START="$warmup_start" LRS_WARMUP_END="${warmup_end:-}" \
+              LRS_RUNNER_START="${runner_start:-}" LRS_RUNNER_END="${runner_end:-}" \
+              LRS_TIMING_END="$elapsed_end" LRS_CONFORMANCE_EXIT="$step_exit" \
+              node .github/scripts/lrs-conformance-summary.cjs \
+                target/lrs-conformance-suite/logs "${suite_exit:-}" "$XAPI_VERSION" || step_exit=1
+            fi
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+            exit "$step_exit"
+          }
+          trap finish_conformance EXIT
 
           ready=false
           for attempt in {1..90}; do
@@ -123,6 +137,8 @@ jobs:
           read -r warmup_id < /proc/sys/kernel/random/uuid
           warmup_curl=(curl --fail --silent --show-error --connect-timeout 2 --max-time 10
             --user "$username:$password" -H "X-Experience-API-Version: $XAPI_VERSION")
+          # /proc/uptime provides elapsed seconds independently of wall-clock adjustments.
+          read -r warmup_start _ < /proc/uptime
           if ! "${warmup_curl[@]}" -H 'Content-Type: application/json' --data-binary @- \
             "$endpoint/statements" > /dev/null <<JSON
           {
@@ -145,18 +161,19 @@ jobs:
             echo '::error::Could not verify the LRS warm-up statement. See server.log.'
             exit 1
           fi
+          read -r warmup_end _ < /proc/uptime
 
           # A nonzero suite exit code normally means conformance failures.
           # Validate its completed JSON report before accepting that exit code.
           suite_exit=0
+          read -r runner_start _ < /proc/uptime
           NODE_OPTIONS="--require=$PWD/.github/scripts/lrs-conformance-redact.cjs" \
           timeout --kill-after=10s 20m node target/lrs-conformance-suite/bin/console_runner.js \
             --endpoint "$endpoint" \
             --basicAuth --authUser "$username" --authPassword "$password" \
             --xapiVersion "$XAPI_VERSION" \
             > target/lrs-conformance-results/runner.log 2>&1 || suite_exit=$?
-          node .github/scripts/lrs-conformance-summary.cjs \
-            target/lrs-conformance-suite/logs "$suite_exit" "$XAPI_VERSION"
+          read -r runner_end _ < /proc/uptime
           if ! kill -0 "$server_pid" 2>/dev/null; then
             echo '::error::Example LRS exited during the conformance run.'
             exit 1
