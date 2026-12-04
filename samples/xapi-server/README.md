@@ -68,11 +68,12 @@ Authorization headers and alternate request bodies from request logs.
 The curl Basic examples prompt for the plaintext password.
 
 Set `xapi.security.basic.matches-cache-enabled=true` to opt in to caching
-successful Basic BCrypt checks. Entries expire 30 seconds after verification,
-and the cache holds up to 1,000 entries. Each entry is keyed by an HMAC of the
-presented password and current stored hash using a random JVM secret. A memory
-snapshot containing the secret, a live entry, and its stored hash can make
-offline password guesses much cheaper than checking BCrypt.
+successful Basic BCrypt checks for loaded accounts. Unknown usernames still
+trigger Spring Security's uncached dummy BCrypt check. Entries expire 30 seconds
+after verification, and the cache holds up to 1,000 entries. Each entry is keyed
+by an HMAC of the presented password and current stored hash using a random JVM
+secret. A memory snapshot containing the secret, a live entry, and its stored
+hash can make offline password guesses much cheaper than checking BCrypt.
 
 To accept SSO-issued JWT access tokens, configure both
 `xapi.security.jwt.issuer-uri` and `xapi.security.jwt.audience`. Their environment

@@ -16,24 +16,28 @@ import java.util.HexFormat;
 import javax.crypto.KeyGenerator;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-/** Reuses a successful BCrypt check for the same password and stored hash. */
-final class CachingBcryptPasswordEncoder implements PasswordEncoder {
+/** Reuses a successful BCrypt check for the same password and stored hash of a loaded account. */
+final class CachingDaoAuthenticationProvider extends DaoAuthenticationProvider {
 
   private static final String HMAC_ALGORITHM = "HmacSHA256";
   private static final SecretKey JVM_KEY = generateKey();
 
-  private final BCryptPasswordEncoder delegate;
   private final Cache<String, Boolean> successfulMatches;
 
-  CachingBcryptPasswordEncoder(BCryptPasswordEncoder delegate) {
-    this(delegate, Ticker.systemTicker(), Scheduler.systemScheduler());
+  CachingDaoAuthenticationProvider(UserDetailsService users, PasswordEncoder encoder) {
+    this(users, encoder, Ticker.systemTicker(), Scheduler.systemScheduler());
   }
 
-  CachingBcryptPasswordEncoder(BCryptPasswordEncoder delegate, Ticker ticker, Scheduler scheduler) {
-    this.delegate = delegate;
+  CachingDaoAuthenticationProvider(
+      UserDetailsService users, PasswordEncoder encoder, Ticker ticker, Scheduler scheduler) {
+    super(users);
+    setPasswordEncoder(encoder);
     successfulMatches =
         Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(30))
@@ -44,25 +48,21 @@ final class CachingBcryptPasswordEncoder implements PasswordEncoder {
   }
 
   @Override
-  public String encode(CharSequence rawPassword) {
-    return delegate.encode(rawPassword);
-  }
-
-  @Override
-  public boolean matches(CharSequence rawPassword, String encodedPassword) {
-    if (rawPassword == null || encodedPassword == null) {
-      return delegate.matches(rawPassword, encodedPassword);
+  protected void additionalAuthenticationChecks(
+      UserDetails user, UsernamePasswordAuthenticationToken authentication) {
+    String storedHash = user.getPassword();
+    if (!(authentication.getCredentials() instanceof String password) || storedHash == null) {
+      super.additionalAuthenticationChecks(user, authentication);
+      return;
     }
-    String password = rawPassword.toString();
-    String key = cacheKey(password, encodedPassword);
-    return successfulMatches.get(
-            key, unused -> delegate.matches(password, encodedPassword) ? Boolean.TRUE : null)
-        != null;
-  }
 
-  @Override
-  public boolean upgradeEncoding(String encodedPassword) {
-    return delegate.upgradeEncoding(encodedPassword);
+    // Spring's dummy check runs during lookup and uses the uncached encoder directly.
+    successfulMatches.get(
+        cacheKey(password, storedHash),
+        unused -> {
+          super.additionalAuthenticationChecks(user, authentication);
+          return Boolean.TRUE;
+        });
   }
 
   private static String cacheKey(String password, String encodedPassword) {
