@@ -9,16 +9,20 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.authentication.password.CompromisedPasswordChecker;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -125,11 +129,27 @@ public class LrsSecurityConfiguration {
   }
 
   @Bean
-  PasswordEncoder basicPasswordEncoder(LrsSecurityProperties properties) {
-    var encoder = new BCryptPasswordEncoder();
-    return properties.basic().matchesCacheEnabled()
-        ? new CachingBcryptPasswordEncoder(encoder)
-        : encoder;
+  PasswordEncoder basicPasswordEncoder() {
+    return new BCryptPasswordEncoder();
+  }
+
+  @Bean
+  DaoAuthenticationProvider basicAuthenticationProvider(
+      LrsSecurityProperties properties,
+      UserDetailsService basicUsers,
+      PasswordEncoder basicPasswordEncoder,
+      ObjectProvider<UserDetailsPasswordService> passwordServices,
+      ObjectProvider<CompromisedPasswordChecker> passwordCheckers) {
+    DaoAuthenticationProvider provider;
+    if (properties.basic().matchesCacheEnabled()) {
+      provider = new CachingDaoAuthenticationProvider(basicUsers, basicPasswordEncoder);
+    } else {
+      provider = new DaoAuthenticationProvider(basicUsers);
+      provider.setPasswordEncoder(basicPasswordEncoder);
+    }
+    passwordServices.ifUnique(provider::setUserDetailsPasswordService);
+    passwordCheckers.ifUnique(provider::setCompromisedPasswordChecker);
+    return provider;
   }
 
   private static NimbusJwtDecoder jwtDecoder(String issuer, String audience) {
