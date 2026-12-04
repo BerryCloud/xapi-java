@@ -136,6 +136,10 @@ jobs:
             echo '::error::Could not write the LRS warm-up statement. See server.log.'
             exit 1
           fi
+          if ! command -v jq > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y jq
+          fi
           if ! "${warmup_curl[@]}" "$endpoint/statements?statementId=$warmup_id" \
             | jq -e --arg id "$warmup_id" '.id == $id' > /dev/null; then
             echo '::error::Could not verify the LRS warm-up statement. See server.log.'
