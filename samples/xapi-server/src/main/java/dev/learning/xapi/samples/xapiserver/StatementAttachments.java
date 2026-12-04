@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -104,6 +105,23 @@ class StatementAttachments {
               }
             });
     return new StatementMultipart.Body(json, List.copyOf(contents.values()));
+  }
+
+  static Statement hydrate(Statement statement, Function<String, byte[]> contents) {
+    if (statement.getObject() instanceof SubStatement sub) {
+      statement =
+          statement.withObject(sub.withAttachments(hydrate(sub.getAttachments(), contents)));
+    }
+    return statement.withAttachments(hydrate(statement.getAttachments(), contents));
+  }
+
+  private static List<Attachment> hydrate(
+      List<Attachment> values, Function<String, byte[]> contents) {
+    return values == null
+        ? null
+        : values.stream()
+            .map(attachment -> attachment.withContent(contents.apply(key(attachment))))
+            .toList();
   }
 
   static Stream<Attachment> references(Statement statement) {

@@ -8,7 +8,6 @@ import static dev.learning.xapi.samples.xapiserver.StatementAttachments.badReque
 
 import dev.learning.xapi.model.Attachment;
 import dev.learning.xapi.model.Statement;
-import dev.learning.xapi.model.SubStatement;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -133,7 +132,9 @@ class StatementMultipart extends AbstractGenericHttpMessageConverter<Object> {
         contents.put(hash, part.bytes());
       }
       final var hydrated =
-          statements.stream().map(statement -> hydrate(statement, contents)).toList();
+          statements.stream()
+              .map(statement -> StatementAttachments.hydrate(statement, contents::get))
+              .toList();
       return single ? hydrated.getFirst() : hydrated;
     } catch (JacksonException | IllegalArgumentException | NoSuchAlgorithmException e) {
       throw badRequest("Invalid multipart statement: " + e.getMessage());
@@ -181,24 +182,6 @@ class StatementMultipart extends AbstractGenericHttpMessageConverter<Object> {
       throw badRequest("Incomplete multipart body");
     }
     return listener.parts;
-  }
-
-  private static Statement hydrate(Statement statement, Map<String, byte[]> contents) {
-    if (statement.getObject() instanceof SubStatement sub) {
-      statement =
-          statement.withObject(sub.withAttachments(hydrate(sub.getAttachments(), contents)));
-    }
-    return statement.withAttachments(hydrate(statement.getAttachments(), contents));
-  }
-
-  private static List<Attachment> hydrate(List<Attachment> values, Map<String, byte[]> contents) {
-    return values == null
-        ? null
-        : values.stream()
-            .map(
-                attachment ->
-                    attachment.withContent(contents.get(StatementAttachments.key(attachment))))
-            .toList();
   }
 
   @Override

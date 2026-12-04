@@ -77,7 +77,12 @@ abstract class StatementHttpTestSupport {
   }
 
   HttpResponse<byte[]> upload(String method, Statement value) throws Exception {
+    return upload(base(), method, value);
+  }
+
+  HttpResponse<byte[]> upload(String server, String method, Statement value) throws Exception {
     return send(
+        server,
         method,
         method.equals("PUT") ? "?statementId=" + value.getId() : "",
         multipart(value),
@@ -218,8 +223,14 @@ abstract class StatementHttpTestSupport {
 
   private HttpResponse<byte[]> send(String method, String query, byte[] body, String contentType)
       throws Exception {
+    return send(base(), method, query, body, contentType);
+  }
+
+  private HttpResponse<byte[]> send(
+      String server, String method, String query, byte[] body, String contentType)
+      throws Exception {
     return HTTP.send(
-        HttpRequest.newBuilder(URI.create(base() + "/xapi/statements" + query))
+        HttpRequest.newBuilder(URI.create(server + "/xapi/statements" + query))
             .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
             .header("Content-Type", contentType)
             .header("X-Experience-API-Version", "1.0.3")

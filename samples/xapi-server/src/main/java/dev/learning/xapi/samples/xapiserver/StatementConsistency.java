@@ -8,13 +8,18 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.TreeMap;
 import java.util.function.Function;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Tracks the retrieval boundary for this single-instance, synchronously persisted sample. */
 @Component
-public class StatementConsistency {
+@ConditionalOnProperty(
+    name = "xapi.ingestion.mode",
+    havingValue = "immediate",
+    matchIfMissing = true)
+public class StatementConsistency implements StatementWatermark {
 
   private final Clock clock;
   private final TreeMap<Instant, Integer> pending = new TreeMap<>();
@@ -29,7 +34,8 @@ public class StatementConsistency {
     this.clock = clock;
   }
 
-  synchronized Instant consistentThrough() {
+  @Override
+  public synchronized Instant consistentThrough() {
     final var now = observeTime();
     return pending.isEmpty() ? now : pending.firstKey();
   }

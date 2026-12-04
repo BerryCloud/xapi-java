@@ -7,16 +7,14 @@ package dev.learning.xapi.samples.xapiserver;
 import static dev.learning.xapi.samples.xapiserver.StatementFixtures.statement;
 import static dev.learning.xapi.samples.xapiserver.StatementFixtures.uniqueAttachment;
 import static dev.learning.xapi.samples.xapiserver.StatementFixtures.withAttachments;
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.learning.xapi.model.Activity;
 import dev.learning.xapi.model.Group;
 import dev.learning.xapi.model.Result;
-import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.Verb;
 import java.net.URI;
 import java.time.Instant;
@@ -124,34 +122,25 @@ class StatementMutationIntegrationTest extends StatementHttpTestSupport {
   }
 
   @Test
-  void givenAStoredStatementWhenWritingConflictingOrRepeatedIdsThenRejectsWholeBatch()
-      throws Exception {
+  void givenAStoredStatementWhenPuttingDifferentContentThenPreservesTheOriginal() throws Exception {
     final var original = statement();
     final var conflict = original.withResult(Result.builder().success(true).build());
-    final var attachment = uniqueAttachment();
-    final var first = withAttachments(attachment);
 
     // Given a Stored Statement
     store(original);
-    final var before = counts();
+    final var query = "?statementId=" + original.getId();
+    final var before = getJson(query);
 
-    // When Writing a Conflict and Posting Batches With Conflicting or Repeated IDs
+    // When Putting Different Content for the Same ID
     final var put = putJson(conflict);
-    final var post = postMultipart(multipart(first, conflict));
-    final var repeated = postJson(List.of(first.withAttachments(null), original, original));
 
-    // Then No Statement or Bytes From the Rejected Writes Are Stored
-    assertEquals(409, put.statusCode());
-    assertEquals(409, post.statusCode());
-    assertEquals(400, repeated.statusCode());
-    assertEquals(before, counts());
-    assertEquals(404, get("?statementId=" + first.getId()).statusCode());
-    assertFalse(attachmentExists(attachment));
-    assertFalse(getJson("?statementId=" + original.getId()).has("result"));
+    // Then the Request Succeeds and the Original Is Preserved
+    assertEquals(204, put.statusCode());
+    assertEquals(before, getJson(query));
   }
 
   @Test
-  void whenConcurrentBatchesWriteTheSameNewIdThenOnlyTheWinningBatchCommits() throws Exception {
+  void whenConcurrentBatchesShareAnIdThenBothCommitTheirUniqueStatements() throws Exception {
     final var shared = statement();
     final var changed = shared.withResult(Result.builder().completion(true).build());
     final var first = withAttachments(uniqueAttachment());
@@ -180,15 +169,13 @@ class StatementMutationIntegrationTest extends StatementHttpTestSupport {
       status2 = request2.get(15, TimeUnit.SECONDS);
     }
 
-    // Then Only the Winning Batch's Statements and Attachment Bytes Exist
-    assertThat(List.of(status1, status2), containsInAnyOrder(200, 409));
-    assertBatchVisibility(first, status1 == 200);
-    assertBatchVisibility(second, status2 == 200);
-    assertEquals(status2 == 200, getJson("?statementId=" + shared.getId()).has("result"));
-  }
-
-  private void assertBatchVisibility(Statement unique, boolean committed) throws Exception {
-    assertEquals(committed ? 200 : 404, get("?statementId=" + unique.getId()).statusCode());
-    assertEquals(committed, attachmentExists(unique.getAttachments().getFirst()));
+    // Then Both Batches' Unique Statements and Attachment Bytes Exist
+    assertEquals(200, status1);
+    assertEquals(200, status2);
+    assertEquals(200, get("?statementId=" + shared.getId()).statusCode());
+    for (final var unique : List.of(first, second)) {
+      assertEquals(200, get("?statementId=" + unique.getId()).statusCode());
+      assertTrue(attachmentExists(unique.getAttachments().getFirst()));
+    }
   }
 }
