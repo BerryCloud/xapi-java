@@ -15,7 +15,8 @@ record LrsSecurityProperties(@DefaultValue Basic basic, @DefaultValue Jwt jwt) {
 
   record Basic(
       @DefaultValue("urn:xapi:sample-lrs:basic") URI accountHomePage,
-      @DefaultValue List<User> users) {}
+      @DefaultValue List<User> users,
+      boolean matchesCacheEnabled) {}
 
   record User(String username, String passwordHash) {}
 
