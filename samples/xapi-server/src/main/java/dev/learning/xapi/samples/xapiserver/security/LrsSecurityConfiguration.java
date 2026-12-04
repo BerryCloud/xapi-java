@@ -125,8 +125,11 @@ public class LrsSecurityConfiguration {
   }
 
   @Bean
-  PasswordEncoder basicPasswordEncoder() {
-    return new BCryptPasswordEncoder();
+  PasswordEncoder basicPasswordEncoder(LrsSecurityProperties properties) {
+    var encoder = new BCryptPasswordEncoder();
+    return properties.basic().matchesCacheEnabled()
+        ? new CachingBcryptPasswordEncoder(encoder)
+        : encoder;
   }
 
   private static NimbusJwtDecoder jwtDecoder(String issuer, String audience) {
