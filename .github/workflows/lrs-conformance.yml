@@ -81,6 +81,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y apache2-utils
           fi
+          endpoint=http://127.0.0.1:8080/xapi
           username=adl-conformance
           password=$(openssl rand -hex 24)
           basic_token=$(printf '%s' "$username:$password" | base64 -w0)
@@ -107,7 +108,7 @@ jobs:
             if curl --fail --silent --max-time 2 \
               --user "$username:$password" \
               -H "X-Experience-API-Version: $XAPI_VERSION" \
-              http://127.0.0.1:8080/xapi/statements > /dev/null; then
+              "$endpoint/statements" > /dev/null; then
               ready=true
               break
             fi
@@ -118,12 +119,35 @@ jobs:
             exit 1
           fi
 
+          # Warm the write and read paths before ADL estimates clock offset with its first POST.
+          read -r warmup_id < /proc/sys/kernel/random/uuid
+          warmup_curl=(curl --fail --silent --show-error --connect-timeout 2 --max-time 10
+            --user "$username:$password" -H "X-Experience-API-Version: $XAPI_VERSION")
+          if ! "${warmup_curl[@]}" -H 'Content-Type: application/json' --data-binary @- \
+            "$endpoint/statements" > /dev/null <<JSON
+          {
+            "id": "$warmup_id",
+            "actor": {"mbox": "mailto:lrs-conformance-warmup@example.invalid"},
+            "verb": {"id": "https://example.invalid/lrs-conformance/warm-up/verb"},
+            "object": {"id": "https://example.invalid/lrs-conformance/warm-up/activity"}
+          }
+          JSON
+          then
+            echo '::error::Could not write the LRS warm-up statement. See server.log.'
+            exit 1
+          fi
+          if ! "${warmup_curl[@]}" "$endpoint/statements?statementId=$warmup_id" \
+            | jq -e --arg id "$warmup_id" '.id == $id' > /dev/null; then
+            echo '::error::Could not verify the LRS warm-up statement. See server.log.'
+            exit 1
+          fi
+
           # A nonzero suite exit code normally means conformance failures.
           # Validate its completed JSON report before accepting that exit code.
           suite_exit=0
           NODE_OPTIONS="--require=$PWD/.github/scripts/lrs-conformance-redact.cjs" \
           timeout --kill-after=10s 20m node target/lrs-conformance-suite/bin/console_runner.js \
-            --endpoint http://127.0.0.1:8080/xapi \
+            --endpoint "$endpoint" \
             --basicAuth --authUser "$username" --authPassword "$password" \
             --xapiVersion "$XAPI_VERSION" \
             > target/lrs-conformance-results/runner.log 2>&1 || suite_exit=$?
