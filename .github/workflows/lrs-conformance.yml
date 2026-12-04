@@ -94,6 +94,7 @@ jobs:
           XAPI_SECURITY_BASIC_USERS_0_PASSWORDHASH="$password_hash" \
           java -jar samples/xapi-server/target/xapi-server-*.jar \
             --server.address=127.0.0.1 \
+            --xapi.security.basic.matches-cache-enabled=true \
             '--spring.datasource.url=jdbc:h2:mem:conformance;DB_CLOSE_DELAY=-1' \
             > target/lrs-conformance-results/server.log 2>&1 &
           server_pid=$!
