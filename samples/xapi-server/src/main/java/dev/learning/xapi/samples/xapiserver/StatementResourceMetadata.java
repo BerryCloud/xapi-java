@@ -11,6 +11,7 @@ import dev.learning.xapi.model.Group;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.SubStatement;
 import dev.learning.xapi.model.Verb;
+import dev.learning.xapi.samples.xapiserver.identity.AgentIdentity;
 import io.hypersistence.utils.hibernate.type.json.JsonType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;

@@ -2,7 +2,10 @@
  * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
  */
 
-package dev.learning.xapi.samples.xapiserver;
+package dev.learning.xapi.samples.xapiserver.documents;
+
+import static dev.learning.xapi.samples.xapiserver.documents.ProfileRoutes.ACTIVITY_PROFILE;
+import static dev.learning.xapi.samples.xapiserver.documents.ProfileRoutes.AGENT_PROFILE;
 
 import dev.learning.xapi.model.Agent;
 import dev.learning.xapi.model.validation.constraints.HasScheme;
@@ -27,9 +30,6 @@ import tools.jackson.databind.ObjectMapper;
 /** Implements the xAPI Activity Profile and Agent Profile Resources. */
 @RestController
 class ProfileController {
-
-  static final String ACTIVITY_PROFILE = "/xapi/activities/profile";
-  static final String AGENT_PROFILE = "/xapi/agents/profile";
 
   private final StateService documents;
   private final ProfileService profiles;

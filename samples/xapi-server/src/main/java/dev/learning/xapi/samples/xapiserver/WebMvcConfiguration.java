@@ -30,11 +30,5 @@ public class WebMvcConfiguration implements WebMvcConfigurer {
     registry
         .addInterceptor(new StatementQueryParametersInterceptor())
         .addPathPatterns("/xapi/statements");
-    registry
-        .addInterceptor(new ProfileQueryParametersInterceptor("activityId"))
-        .addPathPatterns(ProfileController.ACTIVITY_PROFILE);
-    registry
-        .addInterceptor(new ProfileQueryParametersInterceptor("agent"))
-        .addPathPatterns(ProfileController.AGENT_PROFILE);
   }
 }
