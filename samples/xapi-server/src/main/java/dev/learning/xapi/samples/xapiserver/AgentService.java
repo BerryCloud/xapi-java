@@ -6,6 +6,7 @@ package dev.learning.xapi.samples.xapiserver;
 
 import dev.learning.xapi.model.Agent;
 import dev.learning.xapi.model.Person;
+import dev.learning.xapi.samples.xapiserver.identity.AgentIdentity;
 import java.util.LinkedHashSet;
 import java.util.List;
 import org.springframework.stereotype.Service;

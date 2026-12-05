@@ -2,9 +2,10 @@
  * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
  */
 
-package dev.learning.xapi.samples.xapiserver;
+package dev.learning.xapi.samples.xapiserver.documents;
 
 import dev.learning.xapi.model.Agent;
+import dev.learning.xapi.samples.xapiserver.identity.AgentIdentity;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -28,7 +29,7 @@ import tools.jackson.databind.node.ObjectNode;
 /** Document storage for the sample LRS's State and Profile Resources. */
 @Service
 @Transactional
-public class StateService {
+class StateService {
 
   private final StateRepository repository;
   private final ObjectMapper mapper;
@@ -39,7 +40,7 @@ public class StateService {
    * @param repository state persistence
    * @param mapper the JSON mapper for state documents
    */
-  public StateService(StateRepository repository, ObjectMapper mapper) {
+  StateService(StateRepository repository, ObjectMapper mapper) {
     this.repository = repository;
     this.mapper = mapper;
   }
@@ -51,7 +52,7 @@ public class StateService {
    * @param agent the validated agent identifying the learner
    * @return the context identity digest
    */
-  public String scope(String activityId, Agent agent) {
+  String scope(String activityId, Agent agent) {
     // Names and optional objectType do not form part of an agent's identity.
     return digest(
         Stream.concat(Stream.of(activityId), Arrays.stream(AgentIdentity.parts(agent)))
@@ -76,7 +77,7 @@ public class StateService {
    * @return the document if present
    */
   @Transactional(readOnly = true)
-  public Optional<StateEntity> get(String scope, UUID registration, String stateId) {
+  Optional<StateEntity> get(String scope, UUID registration, String stateId) {
     return repository.findById(new StateKey(scope, registration, stateId));
   }
 
@@ -89,7 +90,7 @@ public class StateService {
    * @return the matching document metadata
    */
   @Transactional(readOnly = true)
-  public List<StateRepository.StateMetadata> list(String scope, UUID registration, Instant since) {
+  List<StateRepository.StateMetadata> list(String scope, UUID registration, Instant since) {
     return repository.findMetadata(scope, registration, since);
   }
 
@@ -105,7 +106,7 @@ public class StateService {
    * @param ifMatch the optional If-Match header
    * @param ifNoneMatch the optional If-None-Match header
    */
-  public void store(
+  void store(
       String scope,
       UUID registration,
       String stateId,
@@ -180,8 +181,7 @@ public class StateService {
    * @param ifMatch the optional If-Match header for a single document
    * @param ifNoneMatch the optional If-None-Match header for a single document
    */
-  public void delete(
-      String scope, UUID registration, String stateId, String ifMatch, String ifNoneMatch) {
+  void delete(String scope, UUID registration, String stateId, String ifMatch, String ifNoneMatch) {
     if (stateId == null) {
       if (ifMatch != null || ifNoneMatch != null) {
         throw new ResponseStatusException(
@@ -203,7 +203,7 @@ public class StateService {
    * @param contents the response bytes
    * @return the quoted SHA-1 digest
    */
-  public static String etag(byte[] contents) {
+  static String etag(byte[] contents) {
     return "\"" + hash("SHA-1", contents) + "\"";
   }
 

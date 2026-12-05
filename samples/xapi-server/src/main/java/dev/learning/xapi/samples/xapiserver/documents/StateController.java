@@ -2,7 +2,7 @@
  * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
  */
 
-package dev.learning.xapi.samples.xapiserver;
+package dev.learning.xapi.samples.xapiserver.documents;
 
 import dev.learning.xapi.model.Agent;
 import dev.learning.xapi.model.validation.constraints.HasScheme;
@@ -29,7 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Basic implementation of the xAPI State Resource. */
 @RestController
 @RequestMapping("/xapi/activities/state")
-public class StateController {
+class StateController {
 
   private final StateService service;
   private final ObjectMapper mapper;
@@ -40,7 +40,7 @@ public class StateController {
    * @param service state storage
    * @param mapper the configured JSON mapper
    */
-  public StateController(StateService service, ObjectMapper mapper) {
+  StateController(StateService service, ObjectMapper mapper) {
     this.service = service;
     this.mapper = mapper;
   }
@@ -57,7 +57,7 @@ public class StateController {
    * @throws JacksonException if the state id array cannot be serialized
    */
   @GetMapping
-  public ResponseEntity<byte[]> get(
+  ResponseEntity<byte[]> get(
       @HasScheme @RequestParam URI activityId,
       @Valid @ValidActor @RequestParam Agent agent,
       @Variant(allowNil = true) @RequestParam(defaultValue = StateKey.DEFAULT_REGISTRATION)
@@ -88,7 +88,7 @@ public class StateController {
    * @return no content on success
    */
   @RequestMapping(method = {RequestMethod.PUT, RequestMethod.POST})
-  public ResponseEntity<Void> store(
+  ResponseEntity<Void> store(
       @HasScheme @RequestParam URI activityId,
       @Valid @ValidActor @RequestParam Agent agent,
       @Variant(allowNil = true) @RequestParam(defaultValue = StateKey.DEFAULT_REGISTRATION)
@@ -122,7 +122,7 @@ public class StateController {
    * @return no content on success, including when the document does not exist
    */
   @DeleteMapping
-  public ResponseEntity<Void> delete(
+  ResponseEntity<Void> delete(
       @HasScheme @RequestParam URI activityId,
       @Valid @ValidActor @RequestParam Agent agent,
       @Variant(allowNil = true) @RequestParam(defaultValue = StateKey.DEFAULT_REGISTRATION)
