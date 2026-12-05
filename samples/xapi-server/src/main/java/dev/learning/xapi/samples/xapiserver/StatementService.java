@@ -7,6 +7,7 @@ package dev.learning.xapi.samples.xapiserver;
 import dev.learning.xapi.model.Agent;
 import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.StatementResult;
+import jakarta.persistence.EntityManager;
 import java.math.BigInteger;
 import java.net.URI;
 import java.util.ArrayList;
@@ -46,6 +47,7 @@ public class StatementService {
   private final Logger log = LoggerFactory.getLogger(StatementService.class);
 
   private final StatementRepository repository;
+  private final EntityManager entityManager;
   private final ObjectMapper mapper;
   private final StatementConsistency consistency;
   private final StatementAttachments attachments;
@@ -56,6 +58,7 @@ public class StatementService {
    * StatementService Constructor.
    *
    * @param repository the statement repository
+   * @param entityManager the persistence context for new statements
    * @param mapper the configured xAPI mapper
    * @param consistency the statement retrieval boundary tracker
    * @param attachments the attachment validator and storage
@@ -63,12 +66,14 @@ public class StatementService {
    */
   public StatementService(
       StatementRepository repository,
+      EntityManager entityManager,
       @Qualifier("xapiJsonMapper") ObjectMapper mapper,
       StatementConsistency consistency,
       StatementAttachments attachments,
       StatementComparison comparison) {
 
     this.repository = repository;
+    this.entityManager = entityManager;
     this.mapper = mapper;
     this.consistency = consistency;
     this.attachments = attachments;
@@ -137,7 +142,7 @@ public class StatementService {
       throw StatementAttachments.badRequest("Statement ID differs from statementId");
     }
     attachments.validate(List.of(statement));
-    store(List.of(statement.withId(statementId)), authority);
+    store(List.of(statement.withId(statementId)), List.of(statementId), authority);
   }
 
   /**
@@ -152,24 +157,31 @@ public class StatementService {
 
     attachments.validate(statements);
     final var ids = new HashSet<UUID>();
+    final List<UUID> suppliedIds = new ArrayList<>();
     final List<Statement> identified = new ArrayList<>();
     for (final var statement : statements) {
-      final var id = statement.getId() == null ? UUID.randomUUID() : statement.getId();
+      var id = statement.getId();
+      if (id == null) {
+        id = UUID.randomUUID();
+      } else {
+        suppliedIds.add(id);
+      }
       if (!ids.add(id)) {
         throw StatementAttachments.badRequest("Repeated statement ID: " + id);
       }
       identified.add(statement.withId(id));
     }
 
-    store(identified, authority);
-    return identified.stream().map(Statement::getId).toList();
+    return store(identified, suppliedIds, authority);
   }
 
-  private void store(List<Statement> statements, Agent authority) {
+  private List<UUID> store(List<Statement> statements, List<UUID> suppliedIds, Agent authority) {
     final var ids = statements.stream().map(Statement::getId).toList();
     lockUntilCompletion(ids);
     final Map<UUID, StatementEntity> existing = new HashMap<>();
-    repository.findAllById(ids).forEach(row -> existing.put(row.getId(), row));
+    if (!suppliedIds.isEmpty()) {
+      repository.findAllById(suppliedIds).forEach(row -> existing.put(row.getId(), row));
+    }
     final List<Statement> newStatements = new ArrayList<>();
     for (final var statement : statements) {
       final var stored = existing.get(statement.getId());
@@ -184,23 +196,21 @@ public class StatementService {
     if (!newStatements.isEmpty()) {
       consistency.write(
           stored -> {
-            repository.saveAll(
-                newStatements.stream()
-                    .map(
-                        statement ->
-                            statement
-                                .withStored(stored)
-                                .withAuthority(authority)
-                                .withTimestamp(
-                                    statement.getTimestamp() == null
-                                        ? stored
-                                        : statement.getTimestamp()))
-                    .map(this::toEntity)
-                    .toList());
+            // The primary key rejects any collision with a generated ID at insert time.
+            for (final var statement : newStatements) {
+              final var timestamp = statement.getTimestamp();
+              final var prepared =
+                  statement
+                      .withStored(stored)
+                      .withAuthority(authority)
+                      .withTimestamp(timestamp == null ? stored : timestamp);
+              entityManager.persist(toEntity(prepared));
+            }
             attachments.save(newStatements);
             return null;
           });
     }
+    return ids;
   }
 
   private void lockUntilCompletion(List<UUID> ids) {

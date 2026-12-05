@@ -99,11 +99,11 @@ abstract class StatementHttpTestSupport {
   }
 
   HttpResponse<byte[]> putJson(Statement value) throws Exception {
-    return send(
-        "PUT",
-        "?statementId=" + value.getId(),
-        mapper.writeValueAsBytes(value),
-        "application/json");
+    return putJson(value.getId(), value);
+  }
+
+  HttpResponse<byte[]> putJson(UUID id, Statement value) throws Exception {
+    return send("PUT", "?statementId=" + id, mapper.writeValueAsBytes(value), "application/json");
   }
 
   HttpResponse<byte[]> postMetadata(Statement value, boolean multipart) throws Exception {
