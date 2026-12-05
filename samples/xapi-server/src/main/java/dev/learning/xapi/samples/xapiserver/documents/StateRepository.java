@@ -2,7 +2,7 @@
  * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
  */
 
-package dev.learning.xapi.samples.xapiserver;
+package dev.learning.xapi.samples.xapiserver.documents;
 
 import java.time.Instant;
 import java.util.List;
@@ -13,7 +13,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 /** Persistence for state documents. */
-public interface StateRepository extends JpaRepository<StateEntity, StateKey> {
+interface StateRepository extends JpaRepository<StateEntity, StateKey> {
 
   /**
    * Delete documents directly without loading their contents.
