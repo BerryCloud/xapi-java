@@ -20,7 +20,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import dev.learning.xapi.model.Result;
-import dev.learning.xapi.model.Statement;
 import dev.learning.xapi.model.Verb;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
@@ -39,6 +38,19 @@ class StatementWriteIntegrationTest extends StatementHttpTestSupport {
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
+
+  @Test
+  void whenPostingOneNewStatementWithASuppliedIdThenLooksUpTheIdOnceBeforeInserting()
+      throws Exception {
+    final var original = statement();
+
+    final var posted = postWithSql(original);
+
+    assertThat(posted.ids(), contains(original.getId().toString()));
+    assertThat(posted.lookups(), hasSize(1));
+    assertThat(posted.bindsBeforeInsert(), contains(endsWith("[" + original.getId() + "]")));
+    assertEquals(1, posted.inserts());
+  }
 
   @Test
   void whenPostingOnlyGeneratedIdsThenInsertsInRequestOrderWithoutStatementLookups()
@@ -174,7 +186,7 @@ class StatementWriteIntegrationTest extends StatementHttpTestSupport {
     assertEquals(200, get("?statementId=" + original.getId()).statusCode());
   }
 
-  private PostedBatch postWithSql(List<Statement> batch) throws Exception {
+  private PostedBatch postWithSql(Object body) throws Exception {
     final var sql = (Logger) LoggerFactory.getLogger("org.hibernate.SQL");
     final var bind = (Logger) LoggerFactory.getLogger("org.hibernate.orm.jdbc.bind");
     final var sqlLevel = sql.getLevel();
@@ -187,7 +199,7 @@ class StatementWriteIntegrationTest extends StatementHttpTestSupport {
     bind.setLevel(Level.TRACE);
     final HttpResponse<byte[]> response;
     try {
-      response = postJson(batch);
+      response = postJson(body);
     } finally {
       sql.detachAppender(capture);
       bind.detachAppender(capture);
