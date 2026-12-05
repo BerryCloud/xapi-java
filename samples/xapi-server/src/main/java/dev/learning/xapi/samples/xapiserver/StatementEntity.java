@@ -37,7 +37,10 @@ import tools.jackson.databind.ObjectMapper;
 @Table(
     indexes = {
       @Index(name = "statement_stored_id", columnList = "stored,id"),
-      @Index(name = "statement_reference_voiding", columnList = "referenceId,voiding")
+      @Index(name = "statement_reference_voiding", columnList = "referenceId,voiding"),
+      @Index(name = "statement_verb", columnList = "verb"),
+      @Index(name = "statement_activity", columnList = "activity"),
+      @Index(name = "statement_registration", columnList = "registration")
     })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

@@ -15,7 +15,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,8 +23,6 @@ import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort.Direction;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -114,24 +111,7 @@ public class StatementService {
         query.limit().signum() == 0
             ? MAX_PAGE_SIZE
             : query.limit().min(BigInteger.valueOf(MAX_PAGE_SIZE)).intValueExact();
-    final var cursor = query.cursor();
-    final var direction = query.ascending() ? Direction.ASC : Direction.DESC;
-    final var rows =
-        repository.findMatchingPage(
-            query.agent() == null ? null : StatementAgentIdentity.key(query.agent()),
-            query.relatedAgents(),
-            Objects.toString(query.verb(), null),
-            Objects.toString(query.activity(), null),
-            query.relatedActivities() && query.activity() != null
-                ? StatementRelatedIdentities.activityKey(query.activity())
-                : null,
-            query.registration(),
-            query.since(),
-            query.until(),
-            query.ascending(),
-            cursor == null ? null : cursor.stored(),
-            cursor == null ? null : cursor.id(),
-            PageRequest.of(0, pageSize + 1, direction, "stored", "id"));
+    final var rows = repository.findMatchingPage(query, pageSize + 1);
     URI more = URI.create("");
     if (rows.size() > pageSize) {
       final var last = rows.get(pageSize - 1);

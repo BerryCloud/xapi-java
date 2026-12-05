@@ -193,6 +193,34 @@ class StatementRetrievalIntegrationTest {
   }
 
   @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void givenUnfilteredStatementsWhenFollowingMoreThenAppliesBoundsVisibilityAndTieBreaker(
+      boolean ascending) throws Exception {
+    final var since = clock.advance();
+    store(statement(1));
+    final var until = clock.advance();
+    store(statement(4), statement(2), statement(3));
+    clock.advance();
+    store(voiding(5, UUID.fromString(statementId(3))), statement(6));
+    final var uri =
+        UriComponentsBuilder.fromUri(endpoint())
+            .queryParam("since", since)
+            .queryParam("until", until)
+            .queryParam("ascending", ascending)
+            .queryParam("limit", 1)
+            .build()
+            .encode()
+            .toUri();
+
+    final var first = get(uri);
+    final var second = next(first);
+
+    assertThat(ids(first), contains(statementId(ascending ? 2 : 4)));
+    assertThat(ids(second), contains(statementId(ascending ? 4 : 2)));
+    assertEquals("", more(second).toString());
+  }
+
+  @ParameterizedTest
   @NullSource
   @ValueSource(strings = {"0", "2147483648"})
   void
@@ -372,6 +400,47 @@ class StatementRetrievalIntegrationTest {
   }
 
   // Statement references
+
+  @Test
+  void givenFiltersOnDifferentNodesWhenFilteringThenOnlyChainsWithEveryMatchAreReturned()
+      throws Exception {
+    final var otherVerb = URI.create("https://example.com/verbs/confirmed");
+    final var learner = Agent.builder().mbox(MBOX).build();
+    final var target =
+        statement(1)
+            .withActor(Agent.builder().mbox("mailto:other@example.com").build())
+            .withVerb(Verb.builder().id(otherVerb).build());
+    final var middle = reference(2, target.getId(), VERB);
+    final var outer = reference(3, middle.getId(), otherVerb).withActor(learner);
+    final var sibling = reference(4, target.getId(), otherVerb).withActor(learner);
+    final var last = reference(5, outer.getId(), VERB);
+    store(target, middle, outer, sibling, last);
+
+    final var firstPage = get(combinedQuery(query().queryParam("limit", 1)));
+    final var secondPage = next(firstPage);
+
+    assertThat(ids(firstPage), contains(statementId(5)));
+    assertThat(ids(secondPage), contains(statementId(3)));
+    assertEquals("", more(secondPage).toString());
+  }
+
+  @Test
+  void givenStoredReferencesWhenTargetArrivesThenBothHopsMatchTheTargetsVerb() throws Exception {
+    final var target = statement(1);
+    final var otherVerb = URI.create("https://example.com/verbs/confirmed");
+    final var middle = reference(2, target.getId(), otherVerb);
+    store(middle, reference(3, middle.getId(), otherVerb));
+    final var uri =
+        UriComponentsBuilder.fromUri(endpoint()).queryParam("verb", VERB).build().toUri();
+    final var before = get(uri);
+    assertThat(ids(before), hasSize(0));
+    assertEquals("", more(before).toString());
+
+    clock.advance();
+    store(target);
+
+    assertThat(ids(get(uri)), contains(statementId(1), statementId(3), statementId(2)));
+  }
 
   @ParameterizedTest
   @MethodSource("referenceTimeRanges")
