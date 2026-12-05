@@ -9,10 +9,16 @@ import static dev.learning.xapi.samples.xapiserver.StatementFixtures.uniqueAttac
 import static dev.learning.xapi.samples.xapiserver.StatementFixtures.withAttachments;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import dev.learning.xapi.model.Activity;
 import dev.learning.xapi.model.Group;
 import dev.learning.xapi.model.Result;
@@ -29,8 +35,91 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.JsonNode;
 
 class StatementMutationIntegrationTest extends StatementHttpTestSupport {
+
+  @Test
+  void whenPostingStatementsWithoutIdsThenInsertsWithoutLookupsAndReturnsIdsInOrder()
+      throws Exception {
+    final var first = statement().withId(null);
+    final var second =
+        first.withObject(Activity.builder().id("https://example.com/second").build());
+
+    final var post = postWithSql(List.of(first, second));
+
+    assertEquals(List.of(), post.selects());
+    assertEquals(2, post.statementInserts());
+    assertEquals(2, post.ids().size());
+    final var firstId = UUID.fromString(post.ids().get(0).asText());
+    final var secondId = UUID.fromString(post.ids().get(1).asText());
+    assertNotEquals(firstId, secondId);
+    assertEquals(
+        "https://example.com/activity",
+        getJson("?statementId=" + firstId).at("/object/id").asText());
+    assertEquals(
+        "https://example.com/second",
+        getJson("?statementId=" + secondId).at("/object/id").asText());
+  }
+
+  @Test
+  void whenPostingGeneratedAndSuppliedIdsThenLooksUpOnlyTheSuppliedId() throws Exception {
+    final var supplied = statement();
+    final var generated = supplied.withId(null);
+
+    final var post = postWithSql(List.of(generated, supplied));
+
+    final var selects = post.selects();
+    assertEquals(1, selects.size());
+    final var lookup = selects.getFirst();
+    assertThat(lookup, containsString(".id in (?)"));
+    assertThat(
+        post.sqlAndBindings().get(post.sqlAndBindings().indexOf(lookup) + 1),
+        containsString(supplied.getId().toString()));
+    assertEquals(2, post.statementInserts());
+    assertEquals(2, post.ids().size());
+    final var generatedId = UUID.fromString(post.ids().get(0).asText());
+    assertNotEquals(supplied.getId(), generatedId);
+    assertEquals(supplied.getId().toString(), post.ids().get(1).asText());
+    assertEquals(200, get("?statementId=" + generatedId).statusCode());
+    assertEquals(200, get("?statementId=" + supplied.getId()).statusCode());
+  }
+
+  @Test
+  void givenAStoredStatementWhenPostingAnEquivalentReplayThenReturnsItsIdWithoutInserting()
+      throws Exception {
+    final var original = statement();
+    final var query = "?statementId=" + original.getId();
+    store(original);
+    final var before = getJson(query);
+
+    final var post = postWithSql(original);
+
+    assertEquals(1, post.selects().size());
+    assertEquals(0, post.statementInserts());
+    assertEquals(1, post.ids().size());
+    assertEquals(original.getId().toString(), post.ids().get(0).asText());
+    assertEquals(before, getJson(query));
+  }
+
+  @Test
+  void givenAStoredStatementWhenPutOmitsTheBodyIdThenTheQueryIdControlsReplayAndConflict()
+      throws Exception {
+    final var original = statement();
+    final var id = original.getId();
+    final var replay = original.withId(null);
+    final var conflict = replay.withResult(Result.builder().success(true).build());
+    store(original);
+    final var before = getJson("?statementId=" + id);
+
+    final var equivalent = putJson(id, replay);
+    final var conflicting = putJson(id, conflict);
+
+    assertEquals(204, equivalent.statusCode());
+    assertEquals(409, conflicting.statusCode());
+    assertEquals(before, getJson("?statementId=" + id));
+  }
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
@@ -130,6 +219,7 @@ class StatementMutationIntegrationTest extends StatementHttpTestSupport {
     final var conflict = original.withResult(Result.builder().success(true).build());
     final var attachment = uniqueAttachment();
     final var first = withAttachments(attachment);
+    final var generated = statement().withId(null);
 
     // Given a Stored Statement
     store(original);
@@ -137,7 +227,7 @@ class StatementMutationIntegrationTest extends StatementHttpTestSupport {
 
     // When Writing a Conflict and Posting Batches With Conflicting or Repeated IDs
     final var put = putJson(conflict);
-    final var post = postMultipart(multipart(first, conflict));
+    final var post = postMultipart(multipart(first, generated, conflict));
     final var repeated = postJson(List.of(first.withAttachments(null), original, original));
 
     // Then No Statement or Bytes From the Rejected Writes Are Stored
@@ -190,5 +280,46 @@ class StatementMutationIntegrationTest extends StatementHttpTestSupport {
   private void assertBatchVisibility(Statement unique, boolean committed) throws Exception {
     assertEquals(committed ? 200 : 404, get("?statementId=" + unique.getId()).statusCode());
     assertEquals(committed, attachmentExists(unique.getAttachments().getFirst()));
+  }
+
+  private CapturedPost postWithSql(Object body) throws Exception {
+    final var sqlLogger = (Logger) LoggerFactory.getLogger("org.hibernate.SQL");
+    final var bindLogger = (Logger) LoggerFactory.getLogger("org.hibernate.orm.jdbc.bind");
+    final var sqlLevel = sqlLogger.getLevel();
+    final var bindLevel = bindLogger.getLevel();
+    final var capture = new ListAppender<ILoggingEvent>();
+    capture.start();
+    sqlLogger.addAppender(capture);
+    bindLogger.addAppender(capture);
+    sqlLogger.setLevel(Level.DEBUG);
+    bindLogger.setLevel(Level.TRACE);
+    try {
+      final var response = postJson(body);
+      assertEquals(200, response.statusCode());
+      return new CapturedPost(
+          mapper.readTree(response.body()),
+          capture.list.stream()
+              .map(event -> event.getFormattedMessage().toLowerCase(Locale.ROOT))
+              .toList());
+    } finally {
+      sqlLogger.detachAppender(capture);
+      bindLogger.detachAppender(capture);
+      sqlLogger.setLevel(sqlLevel);
+      bindLogger.setLevel(bindLevel);
+      capture.stop();
+    }
+  }
+
+  private record CapturedPost(JsonNode ids, List<String> sqlAndBindings) {
+
+    List<String> selects() {
+      return sqlAndBindings.stream().filter(sql -> sql.startsWith("select ")).toList();
+    }
+
+    long statementInserts() {
+      return sqlAndBindings.stream()
+          .filter(sql -> sql.startsWith("insert into statement_entity "))
+          .count();
+    }
   }
 }
