@@ -84,6 +84,22 @@ class StatementAttachmentsIntegrationTest extends StatementHttpTestSupport {
     assertArrayEquals(attachment.getContent(), result.parts().getFirst().bytes());
   }
 
+  @Test
+  void whenHexAttachmentPartDeclaresDecodedLengthThenTheUploadIsRejected() throws Exception {
+    final var attachment = hexLengthAttachment("FFD8ffd9", 4);
+    final var part = part(attachment);
+    final var wrongLengthPart = new Part(part.headers() + "Content-Length: 4\r\n", part.bytes());
+    final var body = multipartBody(withAttachments(attachment), wrongLengthPart);
+    final var before = counts();
+
+    // When Uploading A Part Whose Content-Length Matches Metadata But Differs From Its Byte Count
+    final var response = postMultipart(body);
+
+    // Then The Upload Is Rejected Without Storing Statements Or Attachments
+    assertThat(response.statusCode(), is(400));
+    assertThat(counts(), is(before));
+  }
+
   @ParameterizedTest
   @CsvSource({"FFD8xxd9, 4", "FFD8ffd9, 3"})
   void whenLengthMismatchDoesNotMatchHexEncodingThenUploadIsRejected(String content, int length)
