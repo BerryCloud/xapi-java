@@ -250,6 +250,14 @@ existing statement documents during startup. Statement writes with overlapping
 IDs are serialized through commit within the sample's single application
 instance.
 
+### Experimental direct JDBC writes
+
+Set `xapi.experimental.jdbc-statement-writes=true` to try direct JDBC inserts
+for new statements in the sample's H2 database. The writer batches inserts
+into the statement, identity, and metadata tables using the existing schema.
+Statement and attachment writes share the same transaction. Hibernate remains
+the default writer and handles reads in both modes.
+
 ## Conformance progress
 
 The **Example LRS conformance** GitHub Actions workflow runs the
