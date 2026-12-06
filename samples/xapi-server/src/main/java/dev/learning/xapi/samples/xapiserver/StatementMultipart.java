@@ -28,6 +28,7 @@ import java.util.UUID;
 import org.eclipse.jetty.http.MultiPart;
 import org.eclipse.jetty.io.Content;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpOutputMessage;
@@ -46,10 +47,15 @@ class StatementMultipart extends AbstractGenericHttpMessageConverter<Object> {
   private static final String TRANSFER_ENCODING = "Content-Transfer-Encoding";
   private static final int MAX_REQUEST_BYTES = 64 * 1024 * 1024;
   private final ObjectMapper mapper;
+  private final boolean allowHexAttachmentLengthMismatch;
 
-  StatementMultipart(@Qualifier("xapiJsonMapper") ObjectMapper mapper) {
+  StatementMultipart(
+      @Qualifier("xapiJsonMapper") ObjectMapper mapper,
+      @Value("${xapi.server.allow-hex-attachment-length-mismatch:true}")
+          boolean allowHexAttachmentLengthMismatch) {
     super(MediaType.MULTIPART_MIXED);
     this.mapper = mapper;
+    this.allowHexAttachmentLengthMismatch = allowHexAttachmentLengthMismatch;
   }
 
   @Override
@@ -115,7 +121,8 @@ class StatementMultipart extends AbstractGenericHttpMessageConverter<Object> {
               || (length != null
                   && (!length.matches("[0-9]+")
                       || attachment.getLength() == null
-                      || Long.parseLong(length) != attachment.getLength()))
+                      || Long.parseLong(length) != attachment.getLength()
+                      || attachment.getLength() != part.bytes().length))
               || (location != null
                   && attachment.getFileUrl() != null
                   && !location.equals(attachment.getFileUrl().toString()))) {
@@ -183,7 +190,7 @@ class StatementMultipart extends AbstractGenericHttpMessageConverter<Object> {
     return listener.parts;
   }
 
-  private static Statement hydrate(Statement statement, Map<String, byte[]> contents) {
+  private Statement hydrate(Statement statement, Map<String, byte[]> contents) {
     if (statement.getObject() instanceof SubStatement sub) {
       statement =
           statement.withObject(sub.withAttachments(hydrate(sub.getAttachments(), contents)));
@@ -191,14 +198,45 @@ class StatementMultipart extends AbstractGenericHttpMessageConverter<Object> {
     return statement.withAttachments(hydrate(statement.getAttachments(), contents));
   }
 
-  private static List<Attachment> hydrate(List<Attachment> values, Map<String, byte[]> contents) {
+  private List<Attachment> hydrate(List<Attachment> values, Map<String, byte[]> contents) {
     return values == null
         ? null
         : values.stream()
             .map(
                 attachment ->
-                    attachment.withContent(contents.get(StatementAttachments.key(attachment))))
+                    hydrate(attachment, contents.get(StatementAttachments.key(attachment))))
             .toList();
+  }
+
+  private Attachment hydrate(Attachment attachment, byte[] bytes) {
+    // ADL XAPI-00127 hashes the hex text on the wire but declares the decoded byte count.
+    if (allowHexAttachmentLengthMismatch
+        && bytes != null
+        && bytes.length > 0
+        && attachment.getLength() != null
+        && bytes.length == 2L * attachment.getLength()
+        && isAsciiHex(bytes)) {
+      attachment =
+          Attachment.builder()
+              .usageType(attachment.getUsageType())
+              .display(attachment.getDisplay())
+              .description(attachment.getDescription())
+              .contentType(attachment.getContentType())
+              .length(bytes.length)
+              .sha2(attachment.getSha2())
+              .fileUrl(attachment.getFileUrl())
+              .build();
+    }
+    return attachment.withContent(bytes);
+  }
+
+  private static boolean isAsciiHex(byte[] bytes) {
+    for (byte value : bytes) {
+      if (!HexFormat.isHexDigit(value)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @Override

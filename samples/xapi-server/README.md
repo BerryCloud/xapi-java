@@ -209,6 +209,13 @@ return 400. The multipart parser accepts at most 100 parts, 10 KiB of headers pe
 part and 64 MiB per request. The complete batch is validated before statements
 or bytes are written; both are committed in one database transaction.
 
+The default-enabled `xapi.server.allow-hex-attachment-length-mismatch` property
+handles the ADL XAPI-00127 fixture. When a multipart attachment has no part-level
+`Content-Length` and contains exactly twice its declared length in ASCII hex
+digits, the sample validates the digest against the received bytes, stores those
+bytes as sent, and records their actual length. Set the property to `false` to
+require the declared length to match the received byte count.
+
 Attachment writes use H2's atomic `MERGE` by digest, so concurrent uploads sharing
 a new attachment can both commit. Digests are written in a consistent order to
 avoid conflicting lock orders across batches. Another database requires an
@@ -258,8 +265,8 @@ against this sample using xAPI **1.0.3**, matching the project's client. It runs
 for relevant pull requests and pushes to `main`, and can also be started manually
 from the Actions tab once the workflow is on `main`.
 
-Each run starts a new server with an in-memory H2 database, strict validation
-and a disposable Basic test account scoped to that run.
+Each run starts a new server with an in-memory H2 database, the default
+validation settings and a disposable Basic test account scoped to that run.
 The workflow summary shows **Passed: X · Failed: Y**. Conformance failures are
 informational while this example works towards compliance. Build, startup,
 timeout and runner/report errors still fail the workflow. Tests that are pending
