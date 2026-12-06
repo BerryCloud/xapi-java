@@ -25,6 +25,7 @@ import dev.learning.xapi.model.Attachment;
 import dev.learning.xapi.model.Context;
 import dev.learning.xapi.model.Statement;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -33,10 +34,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.context.TestPropertySource;
 
 class StatementAttachmentsIntegrationTest extends StatementHttpTestSupport {
 
@@ -59,6 +63,70 @@ class StatementAttachmentsIntegrationTest extends StatementHttpTestSupport {
 
     // Then Status Is Successful
     assertThat(response.statusCode(), is(method.equals("PUT") ? 204 : 200));
+  }
+
+  @Test
+  void whenHexAttachmentDeclaresDecodedLengthThenReceivedBytesAndLengthAreStored()
+      throws Exception {
+    final var attachment = hexLengthAttachment("FFD8ffd9", 4);
+    final var statement = withAttachments(attachment);
+
+    // When Uploading An Attachment With Its Decoded Length
+    final var response = upload("POST", statement);
+
+    // Then The Received Content, Its Length And Its Digest Are Returned
+    assertThat(response.statusCode(), is(200));
+    final var result = getMultipart(statement.getId());
+    final var metadata = result.json().path("attachments").get(0);
+    assertThat(metadata.path("length").asInt(), is(8));
+    assertThat(metadata.path("sha2").asText(), is(attachment.getSha2()));
+    assertThat(result.parts().getFirst().headers(), containsString("Content-Length: 8\r\n"));
+    assertArrayEquals(attachment.getContent(), result.parts().getFirst().bytes());
+  }
+
+  @Test
+  void whenHexAttachmentPartDeclaresDecodedLengthThenTheUploadIsRejected() throws Exception {
+    final var attachment = hexLengthAttachment("FFD8ffd9", 4);
+    final var part = part(attachment);
+    final var wrongLengthPart = new Part(part.headers() + "Content-Length: 4\r\n", part.bytes());
+    final var body = multipartBody(withAttachments(attachment), wrongLengthPart);
+    final var before = counts();
+
+    // When Uploading A Part Whose Content-Length Matches Metadata But Differs From Its Byte Count
+    final var response = postMultipart(body);
+
+    // Then The Upload Is Rejected Without Storing Statements Or Attachments
+    assertThat(response.statusCode(), is(400));
+    assertThat(counts(), is(before));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"FFD8xxd9, 4", "FFD8ffd9, 3"})
+  void whenLengthMismatchDoesNotMatchHexEncodingThenUploadIsRejected(String content, int length)
+      throws Exception {
+    final var statement = withAttachments(hexLengthAttachment(content, length));
+
+    // When Uploading An Attachment With An Unexplained Length Mismatch
+    final var response = upload("POST", statement);
+
+    // Then The Upload Is Rejected
+    assertThat(response.statusCode(), is(400));
+  }
+
+  @Nested
+  @TestPropertySource(properties = "xapi.server.allow-hex-attachment-length-mismatch=false")
+  class StrictAttachmentLength extends StatementHttpTestSupport {
+
+    @Test
+    void whenLeniencyIsDisabledThenHexAttachmentWithDecodedLengthIsRejected() throws Exception {
+      final var statement = withAttachments(hexLengthAttachment("FFD8ffd9", 4));
+
+      // When Uploading An Attachment With Its Decoded Length
+      final var response = upload("POST", statement);
+
+      // Then The Upload Is Rejected
+      assertThat(response.statusCode(), is(400));
+    }
   }
 
   @ParameterizedTest
@@ -424,6 +492,16 @@ class StatementAttachmentsIntegrationTest extends StatementHttpTestSupport {
     // Then The Batch Is Rejected Without Storing Statements
     assertThat(response.statusCode(), is(400));
     assertThat(counts(), is(before));
+  }
+
+  private static Attachment hexLengthAttachment(String content, int length) {
+    return Attachment.builder()
+        .usageType(URI.create("https://example.com/attachment"))
+        .addDisplay(Locale.ENGLISH, "Hex attachment")
+        .contentType("image/jpeg")
+        .length(length)
+        .content(content.getBytes(StandardCharsets.US_ASCII))
+        .build();
   }
 
   private static Attachment remoteAttachment() {
