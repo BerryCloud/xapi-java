@@ -2,7 +2,7 @@
  * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
  */
 
-package dev.learning.xapi.samples.xapiserver;
+package dev.learning.xapi.samples.xapiserver.documents;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
@@ -23,6 +23,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import dev.learning.xapi.samples.xapiserver.TestBasicAuthentication;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;

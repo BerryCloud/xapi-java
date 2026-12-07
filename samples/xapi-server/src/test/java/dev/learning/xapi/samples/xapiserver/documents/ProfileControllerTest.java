@@ -2,7 +2,7 @@
  * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
  */
 
-package dev.learning.xapi.samples.xapiserver;
+package dev.learning.xapi.samples.xapiserver.documents;
 
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.learning.xapi.samples.xapiserver.TestBasicAuthentication;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -110,29 +111,33 @@ class ProfileControllerTest {
   @ParameterizedTest
   @MethodSource("formDocuments")
   void whenPuttingFormOrMultipartProfileOverHttpThenPreservesBytesAndMediaType(
-      Resource resource, String type, String body) throws Exception {
+      Resource resource, String type, String body, boolean alternate) throws Exception {
     byte[] contents = body.getBytes(StandardCharsets.UTF_8);
+    String parameters =
+        resource.parameter + "=" + encode(resource.scope) + "&profileId=" + encode(type);
+    String endpoint = "http://127.0.0.1:" + port + resource.path;
+    var uri = URI.create(endpoint + "?" + parameters);
+    var upload =
+        alternate
+            ? HttpRequest.newBuilder(URI.create(endpoint + "?method=PUT"))
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+                .POST(
+                    HttpRequest.BodyPublishers.ofString(
+                        parameters
+                            + "&If-None-Match=*&Content-Type="
+                            + encode(type)
+                            + "&content="
+                            + encode(body)))
+            : HttpRequest.newBuilder(uri)
+                .header(HttpHeaders.CONTENT_TYPE, type)
+                .header(HttpHeaders.IF_NONE_MATCH, "*")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(contents));
+    var put =
+        upload
+            .header(HttpHeaders.AUTHORIZATION, TestBasicAuthentication.AUTHORIZATION)
+            .header("X-Experience-API-Version", "1.0.3")
+            .build();
     try (var client = HttpClient.newHttpClient()) {
-      var uri =
-          URI.create(
-              "http://127.0.0.1:"
-                  + port
-                  + resource.path
-                  + "?"
-                  + resource.parameter
-                  + "="
-                  + URLEncoder.encode(resource.scope, StandardCharsets.UTF_8)
-                  + "&profileId="
-                  + URLEncoder.encode(type, StandardCharsets.UTF_8));
-      var put =
-          HttpRequest.newBuilder(uri)
-              .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
-              .header("X-Experience-API-Version", "1.0.3")
-              .header(HttpHeaders.IF_NONE_MATCH, "*")
-              .header(HttpHeaders.CONTENT_TYPE, type)
-              .PUT(HttpRequest.BodyPublishers.ofByteArray(contents))
-              .build();
-
       // When Putting Form Or Multipart Profile Over Http
       var response = client.send(put, HttpResponse.BodyHandlers.discarding());
       // Then Preserves Bytes And Media Type
@@ -140,7 +145,7 @@ class ProfileControllerTest {
       var get =
           client.send(
               HttpRequest.newBuilder(uri)
-                  .header("Authorization", TestBasicAuthentication.AUTHORIZATION)
+                  .header(HttpHeaders.AUTHORIZATION, TestBasicAuthentication.AUTHORIZATION)
                   .header("X-Experience-API-Version", "1.0.3")
                   .build(),
               HttpResponse.BodyHandlers.ofByteArray());
@@ -715,15 +720,24 @@ class ProfileControllerTest {
     return Stream.of(Resource.values())
         .flatMap(
             resource ->
-                Stream.of(
-                    Arguments.of(
-                        resource,
-                        MediaType.APPLICATION_FORM_URLENCODED_VALUE,
-                        "item=some%20value&item=another+value"),
-                    Arguments.of(
-                        resource,
-                        "multipart/form-data;boundary=profile-test",
-                        "--profile-test\r\nContent-Disposition: form-data; name=\"item\"\r\n\r\nvalue\r\n--profile-test--\r\n")));
+                Stream.of(false, true)
+                    .flatMap(
+                        alternate ->
+                            Stream.of(
+                                Arguments.of(
+                                    resource,
+                                    MediaType.APPLICATION_FORM_URLENCODED_VALUE,
+                                    "item=some%20value&item=another+value",
+                                    alternate),
+                                Arguments.of(
+                                    resource,
+                                    "multipart/form-data;boundary=profile-test",
+                                    "--profile-test\r\nContent-Disposition: form-data; name=\"item\"\r\n\r\nvalue\r\n--profile-test--\r\n",
+                                    alternate))));
+  }
+
+  private static String encode(String value) {
+    return URLEncoder.encode(value, StandardCharsets.UTF_8);
   }
 
   private Instant storeProfilesWithKnownUpdateTimes(Resource resource) throws Exception {
