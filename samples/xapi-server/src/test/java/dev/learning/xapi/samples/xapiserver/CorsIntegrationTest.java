@@ -175,7 +175,7 @@ class CorsIntegrationTest {
     assertThat(resume.body(), is(bookmark));
     assertThat(
         resume.headers().firstValue(HttpHeaders.ETAG).orElseThrow(),
-        is(StateService.etag(bookmark.getBytes(StandardCharsets.UTF_8))));
+        is("\"083171d2c7acaabe65ea66b936ea95b908c8d882\""));
     assertCorsHeaders(resume, LMS);
   }
 

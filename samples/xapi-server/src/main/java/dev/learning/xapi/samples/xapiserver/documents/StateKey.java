@@ -2,7 +2,7 @@
  * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
  */
 
-package dev.learning.xapi.samples.xapiserver;
+package dev.learning.xapi.samples.xapiserver.documents;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
@@ -18,15 +18,15 @@ import lombok.NoArgsConstructor;
 @Getter
 @EqualsAndHashCode
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class StateKey implements Serializable {
+class StateKey implements Serializable {
 
   private static final long serialVersionUID = 1L;
 
   /** The registration parameter default for the unregistered context. */
-  public static final String DEFAULT_REGISTRATION = "00000000-0000-0000-0000-000000000000";
+  static final String DEFAULT_REGISTRATION = "00000000-0000-0000-0000-000000000000";
 
   /** The reserved UUID identifying the unregistered context. */
-  public static final UUID NIL_REGISTRATION = UUID.fromString(DEFAULT_REGISTRATION);
+  static final UUID NIL_REGISTRATION = UUID.fromString(DEFAULT_REGISTRATION);
 
   @Column(nullable = false, length = 64)
   private String scope;
@@ -45,7 +45,7 @@ public class StateKey implements Serializable {
    * @param registration the non-null registration context
    * @param stateId the document id
    */
-  public StateKey(String scope, UUID registration, String stateId) {
+  StateKey(String scope, UUID registration, String stateId) {
     this.scope = scope;
     this.registration = registration;
     this.stateId = stateId;

@@ -2,7 +2,7 @@
  * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
  */
 
-package dev.learning.xapi.samples.xapiserver;
+package dev.learning.xapi.samples.xapiserver.documents;
 
 import java.time.Instant;
 import java.util.UUID;

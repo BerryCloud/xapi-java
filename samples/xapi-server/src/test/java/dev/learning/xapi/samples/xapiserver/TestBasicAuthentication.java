@@ -17,8 +17,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 
+/** Supplies an authenticated test account for the sample LRS. */
 @TestConfiguration(proxyBeanMethods = false)
-class TestBasicAuthentication {
+public class TestBasicAuthentication {
 
   static final String USERNAME = "test-lrs-client";
   static final String PASSWORD = UUID.randomUUID().toString();
@@ -27,7 +28,9 @@ class TestBasicAuthentication {
       Agent.builder()
           .account(Account.builder().homePage(ACCOUNT_HOME_PAGE).name(USERNAME).build())
           .build();
-  static final String AUTHORIZATION = authorization(PASSWORD);
+
+  /** The test account's HTTP Basic Authorization header value. */
+  public static final String AUTHORIZATION = authorization(PASSWORD);
 
   static String authorization(String password) {
     return "Basic " + HttpHeaders.encodeBasicAuth(USERNAME, password, null);

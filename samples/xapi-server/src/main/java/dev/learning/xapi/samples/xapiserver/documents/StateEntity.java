@@ -2,7 +2,7 @@
  * Copyright 2016-2025 Berry Cloud Ltd. All rights reserved.
  */
 
-package dev.learning.xapi.samples.xapiserver;
+package dev.learning.xapi.samples.xapiserver.documents;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.EmbeddedId;
@@ -22,7 +22,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @NoArgsConstructor
-public class StateEntity {
+class StateEntity {
 
   @EmbeddedId private StateKey id;
 

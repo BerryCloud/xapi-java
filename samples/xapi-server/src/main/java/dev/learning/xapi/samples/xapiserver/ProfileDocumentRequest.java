@@ -4,6 +4,9 @@
 
 package dev.learning.xapi.samples.xapiserver;
 
+import static dev.learning.xapi.samples.xapiserver.documents.ProfileRoutes.ACTIVITY_PROFILE;
+import static dev.learning.xapi.samples.xapiserver.documents.ProfileRoutes.AGENT_PROFILE;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import java.util.Collections;
@@ -27,8 +30,7 @@ final class ProfileDocumentRequest extends HttpServletRequestWrapper {
   static HttpServletRequest preserveBody(
       HttpServletRequest request, MultiValueMap<String, String> query) {
     String path = request.getRequestURI().substring(request.getContextPath().length());
-    if ((!path.equals(ProfileController.ACTIVITY_PROFILE)
-            && !path.equals(ProfileController.AGENT_PROFILE))
+    if ((!path.equals(ACTIVITY_PROFILE) && !path.equals(AGENT_PROFILE))
         || (!request.getMethod().equals("PUT") && !request.getMethod().equals("POST"))) {
       return request;
     }

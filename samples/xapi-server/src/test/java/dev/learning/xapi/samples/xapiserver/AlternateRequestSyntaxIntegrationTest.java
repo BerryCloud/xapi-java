@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -113,15 +114,21 @@ class AlternateRequestSyntaxIntegrationTest {
   void givenStoredStateWhenPostingAlternateStateWithCurrentTagThenMergesJsonContent()
       throws Exception {
     var parameters = stateParameters();
-    var etag = StateService.etag(STATE_BODY.getBytes(StandardCharsets.UTF_8));
+    // Given Stored State
+    putState(parameters);
+    var etag =
+        mvc.perform(alternate(STATE_ENDPOINT, "GET", parameters))
+            .andExpect(status().isOk())
+            .andExpect(header().exists(HttpHeaders.ETAG))
+            .andReturn()
+            .getResponse()
+            .getHeader(HttpHeaders.ETAG);
     var body =
         parameters
             + "&Content-Type=application%2Fjson&If-Match="
             + encode(etag)
             + "&content="
             + encode("{\"updated\":true}");
-    // Given Stored State
-    putState(parameters);
 
     // When Posting Alternate State With Current Tag
     mvc.perform(alternate(STATE_ENDPOINT, "POST", body))
