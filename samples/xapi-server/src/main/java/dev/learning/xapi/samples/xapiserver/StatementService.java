@@ -21,9 +21,12 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
+import org.hibernate.Session;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +55,7 @@ public class StatementService {
   private final StatementConsistency consistency;
   private final StatementAttachments attachments;
   private final StatementComparison comparison;
+  private final boolean jdbcStatementWrites;
   private final Map<UUID, WriteLock> writeLocks = new ConcurrentHashMap<>();
 
   /**
@@ -71,6 +75,18 @@ public class StatementService {
       StatementConsistency consistency,
       StatementAttachments attachments,
       StatementComparison comparison) {
+    this(repository, entityManager, mapper, consistency, attachments, comparison, false);
+  }
+
+  @Autowired
+  StatementService(
+      StatementRepository repository,
+      EntityManager entityManager,
+      @Qualifier("xapiJsonMapper") ObjectMapper mapper,
+      StatementConsistency consistency,
+      StatementAttachments attachments,
+      StatementComparison comparison,
+      @Value("${xapi.experimental.jdbc-statement-writes:false}") boolean jdbcStatementWrites) {
 
     this.repository = repository;
     this.entityManager = entityManager;
@@ -78,6 +94,7 @@ public class StatementService {
     this.consistency = consistency;
     this.attachments = attachments;
     this.comparison = comparison;
+    this.jdbcStatementWrites = jdbcStatementWrites;
   }
 
   /**
@@ -199,14 +216,26 @@ public class StatementService {
     if (!newStatements.isEmpty()) {
       consistency.write(
           stored -> {
-            for (final var statement : newStatements) {
-              final var timestamp = statement.getTimestamp();
-              final var toStore =
-                  statement
-                      .withStored(stored)
-                      .withAuthority(authority)
-                      .withTimestamp(timestamp == null ? stored : timestamp);
-              entityManager.persist(new StatementEntity(toStore, mapper));
+            final var rows =
+                newStatements.stream()
+                    .map(
+                        statement ->
+                            new StatementEntity(
+                                statement
+                                    .withStored(stored)
+                                    .withAuthority(authority)
+                                    .withTimestamp(
+                                        statement.getTimestamp() == null
+                                            ? stored
+                                            : statement.getTimestamp()),
+                                mapper));
+            if (jdbcStatementWrites) {
+              entityManager
+                  .unwrap(Session.class)
+                  .doWork(
+                      connection -> JdbcStatementWriter.insert(connection, rows.toList(), mapper));
+            } else {
+              rows.forEach(entityManager::persist);
             }
             attachments.save(newStatements);
             return null;
